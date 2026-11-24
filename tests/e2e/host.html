@@ -88,9 +88,12 @@ async function axeCheck(w, where) {
   axeSource ??= await (await fetch('/e2e/axe.js')).text();
   if (!w.axe) w.eval(axeSource);
   // 나타나는 중에는 글자가 흐려서 색 대비를 잘못 잰다: 끝나는 애니메이션을 기다린다
-  // 끝나지 않는 애니메이션이 있으면 시험 전체가 멈추므로 8초까지만 기다리고, 무엇이 남았는지 적는다
-  const stuck = await w.eval(`Promise.race([Promise.all(document.getAnimations().filter(a => a.effect.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))).then(() => ''), new Promise(r => setTimeout(() => r(JSON.stringify(document.getAnimations().filter(a => a.effect.getComputedTiming().iterations !== Infinity && a.playState !== 'finished').map(a => [a.animationName || a.transitionProperty || a.constructor.name, a.playState, a.effect.target && (a.effect.target.tagName + '.' + String(a.effect.target.className).split(' ')[0])]))), 8000))])`);
-  if (stuck) ok(false, `애니메이션이 끝나지 않음 (${where}): ${stuck.slice(0, 300)}`);
+  // 차례로 나타나는 목록은 앞 애니메이션이 끝난 뒤에 다음 것이 시작될 수 있어, 프레임을 넘겨 가며 세 번 기다린다.
+  // 끝나지 않는 애니메이션이 있으면 시험 전체가 멈추므로 한 번에 8초까지만 기다리고, 무엇이 남았는지 적는다
+  for (let n = 0; n < 3; n++) {
+    const stuck = await w.eval(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))).then(() => Promise.race([Promise.all(document.getAnimations().filter(a => a.effect.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))).then(() => ''), new Promise(r => setTimeout(() => r(JSON.stringify(document.getAnimations().filter(a => a.effect.getComputedTiming().iterations !== Infinity && a.playState !== 'finished').map(a => [a.animationName || a.transitionProperty || a.constructor.name, a.playState, a.effect.target && (a.effect.target.tagName + '.' + String(a.effect.target.className).split(' ')[0])]))), 8000))]))`);
+    if (stuck) { ok(false, `애니메이션이 끝나지 않음 (${where}): ${stuck.slice(0, 300)}`); break; }
+  }
   const v = JSON.parse(await w.eval(`axe.run({ exclude: [['.toast.out']] }, { resultTypes: ['violations'] }).then(r => JSON.stringify(r.violations.map(v => ({ id: v.id, impact: v.impact, n: v.nodes.length, ex: v.nodes[0].target.join(' ').slice(0, 60), why: (v.nodes[0].any[0]?.message || '').slice(0, 100) }))))`));
   ok(!v.length, `접근성(axe): ${where}${v.length ? ` → ${v.map(x => `${x.id}×${x.n} ${x.ex} ${x.id === 'color-contrast' ? x.why : ''}`).join(' | ')}` : ''}`);
 }
@@ -456,7 +459,9 @@ async function scenarioCalls({ A, B, C, T, mA, mB }) {
   await A.eval(`importKakao(document.querySelector('#kakaoImportForm'))`);
   await until(async () => (await list(`teams/${T}/calls`)).some(c => c.source === 'kakao' && c.summary));
   const kc = (await list(`teams/${T}/calls`)).find(c => c.source === 'kakao');
-  ok(kc?.status === 'ended' && kc.lineCount === 3 && kc.title.includes('카카오톡') && kc.id.startsWith('kakao_'), `카카오톡 대화를 끝난 회의로 저장 (ㅋㅋ 제외, ${kc?.lineCount}줄)`);
+  ok(kc?.status === 'ended' && kc.lineCount === 2 && kc.title.includes('카카오톡') && kc.id.startsWith('kakao_'), `카카오톡 대화를 끝난 회의로 저장 (ㅋㅋ·팀원 아닌 사람 제외, ${kc?.lineCount}줄)`);
+  const kLines = await list(`teams/${T}/calls/${kc.id}/lines`);
+  ok(kLines.length === 2 && !kLines.some(l => /회의실 예약|외부 손님/.test(`${l.text} ${l.name}`)), '팀원이 아닌 사람의 말은 저장하지 않음');
   ok(kc?.decisions?.some(d => d.includes('확정하기로')), `"~하기로 했어요"가 정한 것 후보로 (${kc?.decisions})`);
   await until(() => B.eval(`state.calls.some(c => c.source === 'kakao')`));
   await B.eval('syncMyTalks()');
