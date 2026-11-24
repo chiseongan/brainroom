@@ -16,7 +16,7 @@ function makeApp(fakeFetch, names = ['안치성', '김단유', '박채연']) {
     document: { querySelector: () => null, addEventListener() {} }, window: {}, navigator: {},
   };
   vm.createContext(ctx);
-  vm.runInContext(['themes', 'nlp', 'sanitize', 'store', 'trace', 'iso', 'decor', 'integrations', 'meetimport', 'kakao', 'sampleapi', 'workspace'].map(f => fs.readFileSync(path.join(root, 'js', `${f}.js`), 'utf8')).join('\n;\n')
+  vm.runInContext(['themes', 'nlp', 'sanitize', 'store', 'trace', 'iso', 'decor', 'integrations', 'meetimport', 'kakao', 'sampleapi', 'workspace', 'minutes'].map(f => fs.readFileSync(path.join(root, 'js', `${f}.js`), 'utf8')).join('\n;\n')
     + `\n;var guestMode = false, authUser = null, cloud = { loaded: true };
     function render() {} function toast() {} function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); } function fmtDate() { return ''; } function trunc(s) { return s; } function timeAgo() { return ''; }
     function safeUrl(u) { const c = cleanUrl(u); return !c ? '' : /^https?:\\/\\//i.test(c) ? c : 'https://' + c; }
@@ -24,7 +24,7 @@ function makeApp(fakeFetch, names = ['안치성', '김단유', '박채연']) {
     function hashCode(str) { let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0; return Math.abs(h); }
     state = newWorkspace('t', ${JSON.stringify(names)}); state.meId = state.members[0].id;
     globalThis.T = { get state() { return state; }, parseTranscript, guessMember, figmaTextFromDocument, coreKeywords, upsertWork, deleteItem, roomDecorGroups,
-      syncGithub, syncFigma, syncNotion, decorFor, workKeywords, itemDecorIds, detectThemes, extractKeywords, addItem, decisionCandidates, DECISION_PATTERN, maskPII, weeklySummary, weekStart, sanitizeForProf, decorMatch, DECOR, DECOR_BY_ID, DESK_Z, feedFilter, feedCardHTML, parseKakaoChat, kakaoLines, kakaoLocalImport, isKakaoNoise, parseGdocId, syncGdocs, cleanMember, cleanLinks };`, ctx);
+      syncGithub, syncFigma, syncNotion, decorFor, workKeywords, itemDecorIds, detectThemes, extractKeywords, addItem, decisionCandidates, DECISION_PATTERN, maskPII, weeklySummary, weekStart, sanitizeForProf, decorMatch, DECOR, DECOR_BY_ID, DESK_Z, feedFilter, feedCardHTML, parseKakaoChat, kakaoLines, kakaoLocalImport, isKakaoNoise, parseGdocId, syncGdocs, cleanMember, cleanLinks, buildMinutes, isCommitment, minutesMarkdown, minutesHTML, lmDemoLines, parseDiscordChannel, syncDiscord, SOURCES };`, ctx);
   vm.runInContext(fs.readFileSync(path.join(root, 'js', 'room.js'), 'utf8').replace(/function hashCode[\s\S]*?\n}\n/, '') + `\n;globalThis.T.R = { decorPlacement, roomHTML, FLOOR_SLOTS, DESK_SLOTS };`, ctx);
   ctx.T.ctx = ctx;
   return ctx.T;
@@ -519,6 +519,60 @@ const show = groups => groups.map(g => `${g.decor.name}(${g.count})`).join(' / '
     ok(card.includes('&lt;script&gt;') && !card.includes('<script>bad'), '카드 제목 이스케이프(저장형 XSS 방어)');
     const jsCard = run(`feedCardHTML({ id: 'y', memberId: ${JSON.stringify(me)}, type: 'link', title: '링크', url: 'javascript:alert(1)', keywords: [], createdAt: 0 })`);
     ok(!/javascript:/i.test(jsCard), 'feedCardHTML: javascript: URL이 href에서 제거됨(safeUrl)');
+  }
+
+  console.log('--- Discord 연동');
+  {
+    const D = makeApp();
+    ok(D.parseDiscordChannel('https://discord.com/channels/123456789012345678/234567890123456789') === '123456789012345678/234567890123456789', '채널 링크 → 서버/채널');
+    ok(D.parseDiscordChannel('https://discordapp.com/channels/123456789012345678/234567890123456789/345678901234567890') === '123456789012345678/234567890123456789', '메시지 링크도 채널로');
+    ok(!D.parseDiscordChannel('https://discord.com/channels/@me/123') && !D.parseDiscordChannel('https://evil.example/channels/1/2'), 'DM·다른 사이트 링크는 거절');
+    const now = Date.now();
+    D.ctx.discordFetch = async () => ({ me: { id: '111111111111111111' }, channel: { name: '팀플' }, messages: [
+      { id: '1', at: now - 3600e3, text: '반납함 위치 투표 올렸어요' }, { id: '2', at: now - 3500e3, text: '설문 링크 공유해요' }, { id: '3', at: now - 40 * 864e5, text: '오래된 말' }] });
+    const n1 = await D.syncDiscord({ token: 't', userId: '111111111111111111' }, ['123456789012345678/234567890123456789'], now - 30 * 864e5);
+    const w = D.state.items.filter(i => i.work?.source === 'discord');
+    ok(n1 === 1 && w.length === 1 && w[0].work.count === 2 && w[0].title.includes('#팀플') && w[0].id.startsWith('dc_234567890123456789_'), `같은 날 내 메시지 2개 → 작업 기록 1개 (30일 넘은 것 제외) (${n1})`);
+    ok(w[0].url === 'https://discord.com/channels/123456789012345678/234567890123456789' && w[0].memberId === D.state.meId, '원본 채널 링크 + 내 기록');
+    ok(await D.syncDiscord({ token: 't', userId: '111111111111111111' }, ['123456789012345678/234567890123456789'], now - 30 * 864e5) === 0, '다시 가져와도 중복 없음');
+    ok(D.SOURCES.discord.icon && D.SOURCES.discord.decor === 'gamepad', 'Discord 작업은 방에 게임패드로 놓임');
+    const links = D.cleanLinks({ discord: ['123456789012345678/234567890123456789', '../evil', 5] });
+    ok(links.discord.length === 1, '저장된 Discord 채널은 숫자 id 형식만 남김');
+    const m = D.cleanMember({ id: 'm1', name: 'a', color: '#123456', connections: { discord: 'ok', slack: 'ok' } });
+    ok(m.connections.discord === 'ok' && !('slack' in m.connections), '팀원 연결 상태에 Discord 허용 (모르는 키는 버림)');
+  }
+
+  console.log('--- 자동 회의록');
+  {
+    const M = makeApp(null, ['지민', '서준', '하은', '도윤']);
+    ok(M.isCommitment('제가 식당에 연락해 볼게요') && M.isCommitment('설문을 만들게요') && M.isCommitment('정리하겠습니다'), '"~할게요·만들게요·하겠습니다" = 할 일');
+    ok(!M.isCommitment('하는 게 좋겠어요') && !M.isCommitment('네 알겠어요') && !M.isCommitment('좋겠습니다'), '"하는 게 좋겠어요·알겠어요"는 할 일 아님');
+    const lines = M.lmDemoLines();
+    const m = M.buildMinutes(lines, { title: '기획 회의', members: M.state.members });
+    ok(m.attendees.length === 4 && m.share.reduce((s, x) => s + x.count, 0) === lines.length, '참석자 4명 · 발언 비중 합계 = 발언 수');
+    ok(m.decisions.length === 2 && m.decisions.some(d => d.text.includes('1인 가구')) && m.decisions.some(d => d.text.includes('반납함')), `결정 2건 (${m.decisions.map(d => d.text).join(' / ')})`);
+    const who = m.actions.map(a => `${a.who}:${a.due}`);
+    ok(m.actions.length === 4, `할 일 4건 (${who.join(', ')})`);
+    ok(m.actions.some(a => a.who === '도윤' && a.due === '이번 주 금요일'), '다음 문장의 기한까지 이어 붙임 (도윤 · 이번 주 금요일)');
+    ok(m.actions.some(a => a.who === '서준' && a.due === '다음 주 월요일' && !a.what.startsWith('저는')), '기한 "다음 주 월요일" · 말머리 "저는" 제거');
+    ok(m.actions.some(a => a.who === '하은' && a.what.includes('발표 자료')), '"하은님이 ~ 맡아 주세요" → 담당 하은');
+    ok(!m.actions.some(a => a.what.includes('정해 볼게요')), '"오늘은 ~ 정해 볼게요"는 할 일이 아니라 안건');
+    ok(m.agenda.length === 1, '안건 1건');
+    ok(m.questions.some(q => q.text.includes('보증금')) && !m.questions.some(q => q.text.includes('반납함')), '남은 질문: 보증금(열림), 반납함(결정으로 풀림)');
+    ok(m.next.includes('목요일'), '다음 회의: 목요일');
+    const md = M.minutesMarkdown(m);
+    ok(md.includes('## 결정 사항') && md.includes('- [ ] 도윤') && md.includes('## 다음 회의'), '마크다운 회의록 (노션·카톡에 붙여넣기)');
+    ok(M.minutesHTML(m).includes('data-min="decide"') && !M.minutesHTML(m, { actions: false }).includes('data-min'), '카드: 보내기 버튼 / 인쇄용은 버튼 없음');
+    const live = M.buildMinutes([
+      { name: '지민', text: '이번 주 진행 상황 점검해 볼게요', at: 1 }, { name: '서준', text: '중간 발표 슬라이드는 제가 수요일까지 만들게요', at: 2 },
+      { name: '도윤', text: '예산 정산은 누가 맡을까요?', at: 3 }, { name: '지민', text: '도윤님이 예산 정산 맡아 주세요. 금요일까지요', at: 4 },
+    ], { members: M.state.members });
+    ok(live.agenda.length === 1 && live.actions.length === 2 && live.actions.some(a => a.who === '도윤' && a.due === '금요일'), '"점검해 볼게요"는 안건 · 맡긴 일은 다음 문장의 기한까지');
+    ok(live.questions.length === 0, '뒤에서 담당이 정해진 질문은 남은 질문에서 빠짐');
+    const none = M.buildMinutes([], { title: '빈 회의' });
+    ok(none.lineCount === 0 && none.summary.includes('없어요'), '발언이 없으면 빈 회의록');
+    const xss = M.minutesHTML(M.buildMinutes([{ name: '<b>x</b>', text: '<img src=x onerror=alert(1)> 제가 할게요', at: 1 }], { title: '<script>' }));
+    ok(!xss.includes('<img') && !xss.includes('<script>') && !xss.includes('<b>x'), '회의록 카드는 이름·말·제목을 이스케이프');
   }
 
   // ---------- 결정 추출 품질 (SSRD LS-7: 80% 이상) ----------

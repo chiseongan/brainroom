@@ -9,6 +9,7 @@
 //   GET  /v1/usage              오늘 쓴 요청 수·이번 달 쓴 금액                 — 로그인 필요
 //   GET  /v1/turn               회의 중계 서버(TURN) 임시 자격               — 로그인 필요
 //   GET|POST /v1/proxy/{github|figma|notion}/{경로}  읽기 전용 콘텐츠 중계 (X-BR-Token = 그 서비스 토큰) — 로그인 필요
+//   POST /v1/discord/messages   Discord 채널에서 '내가 쓴' 메시지만 (봇이 읽고, X-BR-Token = 내 Discord OAuth 토큰으로 서버 멤버인지 확인) — 로그인 필요
 //
 // 비용 (SSRD PR-1, Win-AGRE-5): 요약에는 소형 모델(Claude Haiku 5.5)만, 사용자별 하루 요청 수, 하루·월 예산(원)을 넘으면 429.
 // 앱은 429·오류를 받으면 규칙 기반 요약으로 돌아간다.
@@ -32,7 +33,7 @@ function corsHeaders(req, env) {
   return {
     'Access-Control-Allow-Origin': allowed.includes(origin) ? origin : allowed[0] || '',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-BR-Token',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-BR-Token, X-BR-License',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
@@ -113,10 +114,24 @@ const dayKey = uid => `d:${new Date().toISOString().slice(0, 10)}:${uid}`;
 const monthKey = () => `m:${new Date().toISOString().slice(0, 7)}`;
 const budgetDayKey = () => `b:${new Date().toISOString().slice(0, 10)}`;
 
-async function checkLimits(env, uid) {
+// 라이선스 코드 (js/plans.js · tools/license.mjs와 같은 규칙): 검사합만 본다. 서버 발급 대장이 없으니 위조는 막지 못하고,
+// 대신 유료 플랜이 '한도 확대'라는 실제 차이를 갖게 한다. 코드는 X-BR-License 헤더로 온다
+function licensePlan(req) {
+  const c = String(req?.headers?.get?.('X-BR-License') || '').trim().toUpperCase();
+  if (!/^BR-(CLASS|TEAM)-[A-Z2-9]{5}-\d{2}$/.test(c)) return null;
+  const base = c.slice(0, -3), sum = c.slice(-2);
+  const want = String([...base].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 97).padStart(2, '0');
+  return sum === want ? (c.includes('-CLASS-') ? 'class' : 'team') : null;
+}
+function dailyLimitFor(env, plan) {
+  const base = Number(env.DAILY_REQUESTS_PER_USER || 60);
+  return plan ? Number(env.DAILY_REQUESTS_PER_USER_PLAN || base * 3) : base;
+}
+
+async function checkLimits(env, uid, plan = null) {
   const store = usageStore(env);
   const today = Number(await store.get(dayKey(uid)) || 0);
-  if (today >= Number(env.DAILY_REQUESTS_PER_USER || 60)) throw new HttpError(429, 'daily_limit', '오늘 쓸 수 있는 AI 요청을 다 썼어요');
+  if (today >= dailyLimitFor(env, plan)) throw new HttpError(429, 'daily_limit', plan ? '오늘 쓸 수 있는 AI 요청(플랜 한도)을 다 썼어요' : '오늘 쓸 수 있는 AI 요청을 다 썼어요. 팀 플랜은 한도가 3배예요');
   const spent = Number(await store.get(monthKey()) || 0);
   if (spent >= Number(env.MONTHLY_BUDGET_KRW || 50000)) throw new HttpError(429, 'monthly_budget', '이번 달 AI 예산을 다 썼어요');
   // 하루 상한: 누가 많이 써도 월 예산을 하루에 다 태우지 않게 (아무 Google 계정이나 로그인할 수 있으므로)
@@ -134,11 +149,12 @@ async function recordUsage(env, uid, usage) {
   return krw;
 }
 
-async function usage(env, user) {
+async function usage(env, user, plan = null) {
   const store = usageStore(env);
   return {
     today: Number(await store.get(dayKey(user.uid)) || 0),
-    dailyLimit: Number(env.DAILY_REQUESTS_PER_USER || 60),
+    dailyLimit: dailyLimitFor(env, plan),
+    plan: plan || 'free',
     monthKRW: Math.round(Number(await store.get(monthKey()) || 0)),
     monthlyBudgetKRW: Number(env.MONTHLY_BUDGET_KRW || 50000),
   };
@@ -209,7 +225,7 @@ async function summarize(req, env, user) {
   if (!body) throw new HttpError(400, 'empty');
   // 잘라서 보내지 않는다: 너무 길면 앱이 규칙 기반 요약을 쓰도록 알린다
   if (body.length > MAX_TEXT_CHARS) throw new HttpError(413, 'too_long', '기록이 너무 길어 AI 요약 대신 규칙 기반으로 정리해요');
-  await checkLimits(env, user.uid);
+  await checkLimits(env, user.uid, licensePlan(req));
   const res = await callClaude(env, user, {
     model: MODEL,
     max_tokens: 2000,
@@ -244,7 +260,7 @@ async function vision(req, env, user) {
   const { images } = await readJson(req);
   const urls = (Array.isArray(images) ? images : []).filter(isFigmaImage).slice(0, 3);
   if (!urls.length) throw new HttpError(400, 'no_images');
-  await checkLimits(env, user.uid);
+  await checkLimits(env, user.uid, licensePlan(req));
   const res = await callClaude(env, user, {
     model: MODEL,
     max_tokens: 1000,
@@ -306,6 +322,28 @@ const OAUTH = {
     }),
     user: () => ({ id: '', name: '' }),
   }),
+  // Discord: 사용자 OAuth(identify·guilds)는 '누구인지·어느 서버에 있는지' 확인용. 메시지는 봇 토큰으로만 읽는다
+  discord: env => ({
+    id: env.DISCORD_CLIENT_ID, secret: env.DISCORD_CLIENT_SECRET,
+    exchange: async ({ code, redirectUri }) => fetch(env.DISCORD_TOKEN_URL || `${discordApi(env)}/oauth2/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET, grant_type: 'authorization_code', code, redirect_uri: redirectUri }),
+    }),
+    // access 토큰 수명 7일. 갱신하면 refresh 토큰도 새로 나온다
+    refresh: async refreshToken => fetch(env.DISCORD_TOKEN_URL || `${discordApi(env)}/oauth2/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET, grant_type: 'refresh_token', refresh_token: refreshToken }),
+    }),
+    user: () => ({ id: '', name: '' }),
+    me: async token => {
+      const r = await fetch(`${discordApi(env)}/users/@me`, { headers: { Authorization: `Bearer ${token}`, 'User-Agent': DISCORD_UA } });
+      if (!r.ok) return null;
+      const u = await r.json();
+      return { id: String(u.id || ''), name: u.global_name || u.username || '' };
+    },
+  }),
 };
 
 async function oauthExchange(req, env, provider) {
@@ -323,7 +361,7 @@ async function oauthExchange(req, env, provider) {
   if (!res.ok || !data.access_token) throw new HttpError(400, 'oauth_failed', data.error_description || data.error || `${res.status}`);
   return {
     access_token: data.access_token, refresh_token: data.refresh_token || null, expires_in: data.expires_in || null,
-    user: p.user(data),
+    user: (p.me && await p.me(data.access_token)) || p.user(data),
   };
 }
 
@@ -338,6 +376,60 @@ async function oauthRefresh(req, env, provider) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.access_token) throw new HttpError(401, 'refresh_failed', data.error_description || data.error || `${res.status}`);
   return { access_token: data.access_token, refresh_token: data.refresh_token || null, expires_in: data.expires_in || null };
+}
+
+// ---------- Discord: 봇이 채널을 읽고, 요청한 사람이 쓴 메시지만 돌려준다 ----------
+// 안전장치: ① 요청한 사람의 Discord 토큰으로 그 서버 멤버인지 확인 ② 채널이 그 서버 것인지 확인
+// ③ 그 사람 본인이 쓴 메시지만 돌려준다 (남의 말·비공개 채널 내용은 나가지 않는다) ④ 쓰기 권한 없음, 최근 30일만
+const SNOWFLAKE = /^\d{17,20}$/;
+const DISCORD_UA = 'DiscordBot (https://chiseongan.github.io/brainroom, 1)';
+const DISCORD_BOT_PERMISSIONS = '66560'; // 채널 보기(1024) + 메시지 기록 보기(65536). 보내기·관리 권한 없음
+const discordApi = env => env.DISCORD_API_URL || 'https://discord.com/api/v10';
+
+async function discordMessages(req, env, user) {
+  if (!env.DISCORD_BOT_TOKEN) throw new HttpError(503, 'discord_not_configured', 'Discord 봇이 아직 설정되지 않았어요');
+  const { guildId, channelId, since } = await readJson(req);
+  if (!SNOWFLAKE.test(String(guildId || '')) || !SNOWFLAKE.test(String(channelId || ''))) throw new HttpError(400, 'bad_channel', 'Discord 채널 링크를 확인해 주세요');
+  const userToken = (req.headers.get('X-BR-Token') || '').replace(/^Bearer\s+/i, '');
+  if (!userToken) throw new HttpError(401, 'no_discord_token', 'Discord 계정을 먼저 연결해 주세요');
+  await checkLimits(env, user.uid, licensePlan(req));
+  const api = discordApi(env);
+  const asUser = { Authorization: `Bearer ${userToken}`, 'User-Agent': DISCORD_UA };
+  const asBot = { Authorization: `Bot ${env.DISCORD_BOT_TOKEN}`, 'User-Agent': DISCORD_UA };
+  const [meRes, guildsRes] = await Promise.all([fetch(`${api}/users/@me`, { headers: asUser }), fetch(`${api}/users/@me/guilds?limit=200`, { headers: asUser })]);
+  if (meRes.status === 401 || guildsRes.status === 401) throw new HttpError(401, 'discord_token_invalid', 'Discord 연결이 만료됐어요. 다시 연결해 주세요');
+  if (!meRes.ok || !guildsRes.ok) throw new HttpError(502, 'discord_failed', 'Discord에 연결하지 못했어요');
+  const me = await meRes.json();
+  const guilds = await guildsRes.json();
+  if (!Array.isArray(guilds) || !guilds.some(g => g.id === String(guildId))) throw new HttpError(403, 'not_guild_member', '내가 들어가 있지 않은 Discord 서버예요');
+  const chRes = await fetch(`${api}/channels/${channelId}`, { headers: asBot });
+  if (chRes.status === 403 || chRes.status === 404) throw new HttpError(403, 'bot_not_in_channel', 'BrainRoom 봇이 이 채널을 볼 수 없어요. 서버에 봇을 초대하고 채널 권한을 확인해 주세요');
+  if (!chRes.ok) throw new HttpError(502, 'discord_failed', 'Discord에 연결하지 못했어요');
+  const ch = await chRes.json();
+  if (String(ch.guild_id) !== String(guildId)) throw new HttpError(403, 'channel_guild_mismatch', '채널이 그 서버에 없어요');
+  const sinceMs = Math.max(Number(since) || 0, Date.now() - 30 * 864e5);
+  const messages = [];
+  let before = '';
+  for (let page = 0; page < 5; page++) { // 최대 500개까지 거슬러 올라간다
+    const r = await fetch(`${api}/channels/${channelId}/messages?limit=100${before ? `&before=${before}` : ''}`, { headers: asBot });
+    if (!r.ok) {
+      if (page === 0) throw new HttpError(403, 'bot_no_history', 'BrainRoom 봇에게 이 채널의 "메시지 기록 보기" 권한이 없어요');
+      break;
+    }
+    const list = await r.json();
+    if (!Array.isArray(list) || !list.length) break;
+    let reachedOld = false;
+    for (const m of list) {
+      const at = Date.parse(m.timestamp);
+      if (!(at >= sinceMs)) { reachedOld = true; continue; }
+      const text = String(m.content || '').trim();
+      if (m.author?.id === me.id && text) messages.push({ id: String(m.id), at, text: text.slice(0, 500) });
+    }
+    if (reachedOld || list.length < 100) break;
+    before = list[list.length - 1].id;
+  }
+  await recordUsage(env, user.uid, {});
+  return { me: { id: String(me.id), name: me.global_name || me.username || '' }, channel: { id: String(ch.id), name: String(ch.name || '') }, guildId: String(guildId), messages };
 }
 
 // ---------- 회의 중계 서버 (Cloudflare Realtime TURN) ----------
@@ -416,7 +508,7 @@ async function contentProxy(req, env, user, source) {
   const rule = src.allow.find(([, re]) => re.test(path));
   if (!rule) throw new HttpError(403, 'path_not_allowed', `허용되지 않은 ${source} 경로예요`);
   if (rule[0] !== req.method) throw new HttpError(405, 'method_not_allowed', '이 경로는 읽기 전용이에요');
-  await checkLimits(env, user.uid);
+  await checkLimits(env, user.uid, licensePlan(req));
   const token = req.headers.get('X-BR-Token') || '';
   const headers = { 'User-Agent': 'brainroom', ...src.headers(token) };
   let body;
@@ -443,11 +535,16 @@ function config(env) {
     const p = OAUTH[name](env);
     oauth[name] = p.id && p.secret ? p.id : null; // 공개 client id만
   }
+  const discordBot = Boolean(env.DISCORD_BOT_TOKEN && oauth.discord);
   return {
-    features: { summarize: Boolean(env.ANTHROPIC_API_KEY), vision: Boolean(env.ANTHROPIC_API_KEY), turn: Boolean(env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN), oauth },
+    features: {
+      summarize: Boolean(env.ANTHROPIC_API_KEY), vision: Boolean(env.ANTHROPIC_API_KEY), turn: Boolean(env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN), oauth,
+      // 서버 관리자가 한 번 누르는 봇 초대 링크 (읽기 권한만)
+      discord: { bot: discordBot, invite: discordBot ? `https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(oauth.discord)}&scope=bot&permissions=${DISCORD_BOT_PERMISSIONS}` : null },
+    },
     proxy: { github: true, figma: true, notion: true }, // 콘텐츠 프록시(읽기 전용)는 비밀키가 필요 없어 항상 사용 가능
     model: MODEL,
-    limits: { dailyRequestsPerUser: Number(env.DAILY_REQUESTS_PER_USER || 60), monthlyBudgetKRW: Number(env.MONTHLY_BUDGET_KRW || 50000), dailyBudgetKRW: Number(env.DAILY_BUDGET_KRW || 5000) },
+    limits: { dailyRequestsPerUser: Number(env.DAILY_REQUESTS_PER_USER || 60), dailyRequestsPerUserPlan: dailyLimitFor(env, 'team'), monthlyBudgetKRW: Number(env.MONTHLY_BUDGET_KRW || 50000), dailyBudgetKRW: Number(env.DAILY_BUDGET_KRW || 5000) },
   };
 }
 
@@ -467,8 +564,9 @@ export default {
       if (req.method === 'POST' && pathname === '/v1/vision') return json(req, env, await vision(req, env, user));
       const oauth = pathname.match(/^\/v1\/oauth\/([a-z]+)(\/refresh)?$/);
       if (req.method === 'POST' && oauth) return json(req, env, await (oauth[2] ? oauthRefresh : oauthExchange)(req, env, oauth[1]));
-      if (req.method === 'GET' && pathname === '/v1/usage') return json(req, env, await usage(env, user));
+      if (req.method === 'GET' && pathname === '/v1/usage') return json(req, env, await usage(env, user, licensePlan(req)));
       if (req.method === 'GET' && pathname === '/v1/turn') return json(req, env, await turnCredentials(env, user));
+      if (req.method === 'POST' && pathname === '/v1/discord/messages') return json(req, env, await discordMessages(req, env, user));
       throw new HttpError(404, 'not_found');
     } catch (e) {
       if (e instanceof HttpError) return json(req, env, { error: e.code, message: e.message }, e.status);

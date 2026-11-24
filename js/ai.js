@@ -36,7 +36,7 @@ async function proxyCall(path, body, method = 'POST') {
   const idToken = await firebase.auth().currentUser.getIdToken();
   const res = await fetch(`${PROXY_URL}${path}`, {
     method,
-    headers: { Authorization: `Bearer ${idToken}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { Authorization: `Bearer ${idToken}`, ...(body ? { 'Content-Type': 'application/json' } : {}), ...(typeof planLicenseHeader === 'function' ? planLicenseHeader() : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
@@ -55,7 +55,9 @@ function noteProxyFailure(e) {
   // 한도·예산은 알려 주되 자주 띄우지 않는다
   if (e.status === 429 && Date.now() - proxyLimitNoticeAt > 10 * 60 * 1000) {
     proxyLimitNoticeAt = Date.now();
-    toast(`🤖 ${e.message} 당분간 규칙 기반으로 정리해요`);
+    // 하루 한도에 닿은 순간이 팀 플랜을 말할 때다. 이미 코드로 켠 플랜이면 그냥 알린다
+    const upsell = e.code === 'daily_limit' && typeof planStatus === 'function' && planStatus().source !== 'license' && typeof openUpgradeModal === 'function';
+    toast(`🤖 ${e.message} 당분간 규칙 기반으로 정리해요`, upsell ? { action: { label: '팀 플랜 보기', fn: () => openUpgradeModal('team', 'AI 정리 하루 한도가 3배로 늘어요') }, ms: 9000 } : {});
   }
 }
 

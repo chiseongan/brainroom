@@ -7,14 +7,15 @@ const SAMPLE_FIGMA_KEY = 'SAMPLEfigmaFile00001';
 const SAMPLE_NOTION_PLAN = '11111111-1111-4111-8111-111111111111';
 const SAMPLE_NOTION_SURVEY = '22222222-2222-4222-8222-222222222222';
 const SAMPLE_GDOC = '1SAMPLEgdoc0000000000000000000000000script';
+const SAMPLE_DISCORD = '123456789012345678/234567890123456789'; // 서버/채널 (가상)
 const AI_TRAILER_LINE = '\n\nCo-Authored-By: Claude <noreply@anthropic.com>';
 
 // 팀원 순서(지민·서준·하은·도윤)대로. 도윤은 일부러 GitHub만 연결해 '연동 안 됨' 표시를 보여 준다
 const SAMPLE_PEOPLE = [
-  { github: 'jimin-sample', figma: 'fg-jimin', notion: null, gdocs: 'jimin@sample.ac.kr' },
-  { github: 'seojun-sample', figma: null, notion: 'nt-seojun', gdocs: 'seojun@sample.ac.kr' },
-  { github: 'haeun-sample', figma: 'fg-haeun', notion: 'nt-haeun', gdocs: null },
-  { github: 'doyun-sample', figma: null, notion: null, gdocs: null },
+  { github: 'jimin-sample', figma: 'fg-jimin', notion: null, gdocs: 'jimin@sample.ac.kr', discord: '300000000000000001' },
+  { github: 'seojun-sample', figma: null, notion: 'nt-seojun', gdocs: 'seojun@sample.ac.kr', discord: null },
+  { github: 'haeun-sample', figma: 'fg-haeun', notion: 'nt-haeun', gdocs: null, discord: null },
+  { github: 'doyun-sample', figma: null, notion: null, gdocs: null, discord: '300000000000000004' },
 ];
 
 let sampleNow = 0;   // 가져올 때마다 시각이 달라져 '바뀐 작업'으로 세지 않도록 처음 한 번만 정한다
@@ -143,6 +144,16 @@ function sampleDriveResponse(path) {
   return { id: SAMPLE_GDOC, name: '발표 대본', mimeType: 'application/vnd.google-apps.document', modifiedTime: sampleAgo(1), webViewLink: '' };
 }
 
+// 가상 Discord 프록시 응답: 그 사람이 쓴 메시지만 (실제 프록시와 같은 모양)
+function sampleDiscord(token, guildId, channelId) {
+  const t = (days, text) => ({ id: `${token}${days}`, at: sampleNow - days * 864e5, text });
+  const mine = {
+    '300000000000000001': [t(0.3, '반납함 위치 투표 올렸어요! 오늘 밤까지 골라 주세요'), t(0.35, '학생회관 쪽이 유동 인구가 제일 많대요'), t(3, '설문 문항 초안 링크 공유해요')],
+    '300000000000000004': [t(1, '식당 사장님 두 분이 시범 운영 하겠다고 하셨어요'), t(1.1, '나머지 세 곳은 금요일에 다시 찾아갈게요'), t(5, '보증금 사례 조사 정리해서 올렸어요')],
+  }[token] || [];
+  return { me: { id: token, name: '' }, channel: { id: channelId, name: '팀플-회의' }, guildId, messages: mine };
+}
+
 // fetch 대신 쓰인다. 진짜 Response처럼 ok·status·json()만 갖춘다
 async function sampleFetch(url, init = {}) {
   const u = new URL(url);
@@ -167,7 +178,7 @@ async function loadSampleApi(manual = false) {
   if (!guestMode || !state) return;
   if (!sampleNow) sampleNow = Date.now();
   sampleRound++;
-  state.links = { github: SAMPLE_REPO, figma: [SAMPLE_FIGMA_KEY], notion: [SAMPLE_NOTION_PLAN, SAMPLE_NOTION_SURVEY], gdocs: [SAMPLE_GDOC] };
+  state.links = { github: SAMPLE_REPO, figma: [SAMPLE_FIGMA_KEY], notion: [SAMPLE_NOTION_PLAN, SAMPLE_NOTION_SURVEY], gdocs: [SAMPLE_GDOC], discord: [SAMPLE_DISCORD] };
   const me = state.meId;
   const since = sampleNow - SYNC_DAYS * 864e5;
   let added = 0;
@@ -190,6 +201,10 @@ async function loadSampleApi(manual = false) {
         added += await syncGdocs({ token: 'sample', email: who.gdocs }, [SAMPLE_GDOC], since);
         setMyConnection('gdocs', 'ok');
       }
+      if (who.discord) {
+        added += await syncDiscord({ token: who.discord, userId: who.discord }, [SAMPLE_DISCORD], since);
+        setMyConnection('discord', 'ok');
+      }
     }
   } finally {
     state.meId = me;
@@ -199,6 +214,6 @@ async function loadSampleApi(manual = false) {
   render();
   toast(manual
     ? `🔌 샘플 API에서 새 작업 ${added}개를 가져왔어요 (가상 데이터)`
-    : `🔌 샘플 API에서 GitHub·Figma·Notion·Google 문서 작업 ${added}개를 가져와 방에 놓았어요 (가상 데이터)`);
+    : `🔌 샘플 API에서 GitHub·Figma·Notion·Google 문서·Discord 작업 ${added}개를 가져와 방에 놓았어요 (가상 데이터)`);
   return added;
 }

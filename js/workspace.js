@@ -54,8 +54,20 @@ function feedCardHTML(item, conn = 0) {
 function feedListHTML() {
   const items = feedFilter(state.items, feedState);
   const conn = feedConnMap(visibleItems());
-  return items.map(i => feedCardHTML(i, conn[i.id] || 0)).join('')
-    || `<p class="muted feed-empty">조건에 맞는 활동이 없어요.</p>`;
+  if (items.length) return items.map(i => feedCardHTML(i, conn[i.id] || 0)).join('');
+  // 아무 기록도 없는 새 팀: 조건이 아니라 시작점을 안내한다
+  if (!state.items.length) {
+    return `<div class="feed-empty feed-start">
+      <p class="eyebrow">FIRST PIECE · 첫 조각</p>
+      <h2>아직 담긴 기록이 없어요</h2>
+      <p class="muted">내 방에 자료·메모·아이디어를 담거나, GitHub·Figma·Notion·카카오톡을 연결하면 여기에 팀의 활동이 시간순으로 모여요.</p>
+      <div class="feed-start-actions">
+        <button class="btn primary" data-go="room" data-member="${esc(state.meId || '')}">내 방에서 기록 담기</button>
+        <button class="btn" data-go="integrations">연동 설정하기</button>
+      </div>
+    </div>`;
+  }
+  return `<p class="muted feed-empty">조건에 맞는 활동이 없어요. <button class="link-btn" type="button" data-clear>필터 지우기</button></p>`;
 }
 
 function renderWorkspace() {
@@ -70,6 +82,7 @@ function renderWorkspace() {
     .map(m => `<button class="chip fchip ${feedState.memberId === m.id ? 'on' : ''}" data-member-filter="${esc(m.id)}" style="--mc:${esc(m.color)}"><i class="dot"></i>${esc(m.name)}</button>`).join('');
   const none = !feedState.source && !feedState.memberId && !feedState.type;
   host.innerHTML = `
+    ${typeof wsHeroHTML === 'function' ? wsHeroHTML() : ''}
     <div class="cockpit">
       <section class="feed">
         <div class="feed-head">
@@ -82,12 +95,57 @@ function renderWorkspace() {
           <button class="chip fchip ${none ? 'on' : ''}" data-clear>전체</button>
           ${srcChips}${people}
         </div>
-        <div class="feed-list">${feedListHTML()}</div>
+        ${typeof firstStepsHTML === 'function' ? firstStepsHTML() : ''}
+        ${typeof profNudgeHTML === 'function' ? profNudgeHTML() : ''}
+        <div class="feed-list enter">${feedListHTML()}</div>
       </section>
       <div class="rail">${typeof railHTML === 'function' ? railHTML() : ''}</div>
     </div>`;
   wireFeed(host);
   if (typeof wireRail === 'function') wireRail(host);
+  wsCountUp(host);
+  const list = host.querySelector('.feed-list');
+  if (list) setTimeout(() => list.classList.remove('enter'), 1400); // 입장 연출은 처음 한 번만 (검색·필터로 목록만 바뀔 때는 다시 재생하지 않는다)
+}
+
+// 워크스페이스 상단 히어로: 살아 있는 팀 방(아이소메트릭) + 숫자 + 바로 가기. 앱을 열자마자 '우리 팀의 방'이 보이게 한다
+function wsHeroHTML() {
+  if (!state || !state.members?.length) return '';
+  const st = teamStats(state);
+  const stat = (n, label) => `<div><dd data-count="${n}">${n}</dd><dt>${label}</dt></div>`;
+  return `
+    <section class="ws-hero" aria-label="팀 현황">
+      <div class="ws-hero-copy">
+        <p class="eyebrow">TEAM ROOM · 오늘의 방</p>
+        <p class="ws-hero-title">${esc(state.teamName)}<span>.</span></p>
+        <p class="ws-hero-sub">${state.course ? `${esc(state.course)} · ` : ''}팀원 ${state.members.length}명이 모은 조각이 방이 됩니다. 캐릭터를 누르면 그 사람의 방으로 들어가요.</p>
+        <dl class="ws-stats">${stat(state.items.length, '기록')}${stat(st.weekItems, '이번 주')}${stat(st.decisions, '결정')}${stat(state.members.length, '팀원')}</dl>
+        <div class="ws-hero-actions">
+          <button class="btn primary" data-go="room" data-member="${esc(state.meId || '')}">내 방으로 들어가기</button>
+          <button class="btn" data-go="meeting">회의실 둘러보기</button>
+        </div>
+      </div>
+      <div class="ws-hero-room">${typeof hallHTML === 'function' ? hallHTML() : ''}</div>
+    </section>`;
+}
+
+// 히어로의 숫자가 0에서 올라온다 (동작 줄이기 설정이면 바로 값)
+function wsCountUp(host) {
+  const els = host.querySelectorAll('.ws-stats [data-count]');
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  els.forEach(el => {
+    const to = Number(el.dataset.count) || 0;
+    if (calm || to <= 0) { el.textContent = to; return; }
+    const t0 = performance.now(), dur = 900 + Math.min(600, to * 6);
+    el.textContent = '0';
+    const tick = now => {
+      const k = Math.min(1, (now - t0) / dur);
+      el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3)));
+      if (k < 1 && el.isConnected) requestAnimationFrame(tick);
+      else el.textContent = to;
+    };
+    requestAnimationFrame(tick);
+  });
 }
 
 function wireCards(host) {
@@ -100,6 +158,8 @@ function wireCards(host) {
 function refreshFeedList(host) {
   const list = host.querySelector('.feed-list');
   if (list) list.innerHTML = feedListHTML();
+  const clearInline = list && list.querySelector('[data-clear]'); // 빈 결과 안의 '필터 지우기'
+  if (clearInline) clearInline.onclick = () => { feedState.q = ''; feedState.source = ''; feedState.memberId = ''; feedState.type = ''; renderWorkspace(); };
   const count = host.querySelector('.feed-count');
   if (count) count.textContent = `GitHub·Figma·Notion과 팀의 기록을 한곳에서 · ${feedFilter(state.items, feedState).length}개`;
   wireCards(host);

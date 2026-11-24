@@ -939,11 +939,11 @@ function inviteSectionHTML() {
   return `
     <h3>✉️ 방 초대 링크</h3>
     <p class="muted sm">링크를 받은 사람이 Google 로그인하면 바로 이 방에 들어와요. 이미 들어온 사람은 링크가 만료돼도 그대로예요.</p>
-    <label class="sm invite">팀원 초대 링크 <span><input id="inviteStudent" readonly value="불러오는 중…"><button class="btn sm" data-cloud="copy:inviteStudent">복사</button></span></label>
+    <label class="sm invite">팀원 초대 링크 <span><input id="inviteStudent" readonly value="불러오는 중…"><button class="btn sm" data-cloud="copy:inviteStudent">복사</button><button class="btn sm" data-cloud="copymsg:inviteStudent" title="링크와 짧은 설명을 함께 복사">보낼 문구 복사</button></span></label>
     <p class="muted sm invite-note" id="inviteStudentNote"></p>
     ${cloud.owner ? `<label class="sm invite">교수자 초대 링크 <small class="muted">(방을 만든 사람만 볼 수 있어요)</small>
-      <span><input id="inviteProf" readonly value="불러오는 중…"><button class="btn sm" data-cloud="copy:inviteProf">복사</button></span></label>
-      <p class="muted sm invite-note" id="inviteProfNote"></p>` : ''}`;
+      <span><input id="inviteProf" readonly value="불러오는 중…"><button class="btn sm" data-cloud="copy:inviteProf">복사</button><button class="btn sm primary" data-cloud="copymsg:inviteProf" title="교수님께 그대로 보낼 수 있는 문구를 복사">교수님께 보낼 문구 복사</button></span></label>
+      <p class="muted sm invite-note" id="inviteProfNote">교수님은 링크를 열고 Google 로그인만 하면 돼요. 학생이 '교수자까지'로 공유한 기록만 보이고, 학기말에 팀 리포트를 PDF로 받으실 수 있어요.</p>` : ''}`;
 }
 
 function openInviteModal() {
@@ -1031,6 +1031,18 @@ document.addEventListener('click', async e => {
   if (act === 'copy') {
     const value = document.getElementById(arg).value;
     try { await navigator.clipboard.writeText(value); toast('초대 링크를 복사했어요'); }
+    catch { document.getElementById(arg).select(); }
+    return;
+  }
+  if (act === 'copymsg') {
+    // 링크만 보내면 안 열어 보는 사람이 많다. 받는 사람이 할 일과 이유를 한 문단으로 붙여 준다
+    const link = document.getElementById(arg).value;
+    if (!/^https?:/.test(link)) return toast('초대 링크를 아직 불러오지 못했어요');
+    const team = state.teamName, course = state.course ? ` (${state.course})` : '';
+    const msg = arg === 'inviteProf'
+      ? `교수님, ${team}${course} 팀입니다. 저희 팀의 기록·결정·기여를 한곳에 모은 BrainRoom 팀 공간에 교수자로 초대드립니다.\n아래 링크를 열고 Google 계정으로 로그인하시면 됩니다(설치 없음). 저희가 '교수자까지'로 공유한 기록만 보이고, 학기말에는 팀 리포트를 PDF로 받으실 수 있어요.\n${link}`
+      : `${team}${course} 팀 공간(BrainRoom) 초대예요. 아래 링크를 열고 Google 로그인한 뒤 자기 이름을 고르면 들어와요. 자료·메모·회의 결정이 한곳에 모여요.\n${link}`;
+    try { await navigator.clipboard.writeText(msg); toast(arg === 'inviteProf' ? '교수님께 보낼 문구를 복사했어요' : '팀원에게 보낼 문구를 복사했어요'); }
     catch { document.getElementById(arg).select(); }
     return;
   }

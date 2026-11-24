@@ -42,7 +42,7 @@ function cleanMember(raw, index = 0) {
   fix(m, 'pinnedIdeaId', isIdOrNull, null);
   if (m.connections) {
     const c = {};
-    ['github', 'figma', 'notion', 'gdocs'].forEach(k => { if (['ok', 'error'].includes(m.connections[k])) c[k] = m.connections[k]; });
+    ['github', 'figma', 'notion', 'gdocs', 'discord'].forEach(k => { if (['ok', 'error'].includes(m.connections[k])) c[k] = m.connections[k]; });
     m.connections = c;
   }
   return m;
@@ -83,7 +83,7 @@ function cleanItem(raw, id = raw?.id) {
     const spec = {
       ai: { tool: [isStr, asStr], purpose: [p => PURPOSE_BY_ID[p], 'etc'], transcript: [isStr, asStr], sourceId: [isStr, asStr], summaryBy: [isStr, ''], decisions: [isStrList, strList] },
       talk: { callId: [isId, ''], lineCount: [isNum, 0], keywords: [isStrList, strList], transcript: [isStr, asStr], decisions: [isStrList, strList] },
-      work: { source: [s => s in { github: 1, figma: 1, notion: 1, gdocs: 1 }, ''], kind: [isId, ''], repo: [isStr, asStr], file: [isStr, asStr], page: [isStr, asStr], keywords: [isStrList, strList], count: [isNum, 0], ai: [v => typeof v === 'boolean', false] },
+      work: { source: [s => s in { github: 1, figma: 1, notion: 1, gdocs: 1, discord: 1 }, ''], kind: [isId, ''], repo: [isStr, asStr], file: [isStr, asStr], page: [isStr, asStr], keywords: [isStrList, strList], count: [isNum, 0], ai: [v => typeof v === 'boolean', false] },
     }[key];
     i[key] = cleanSub(i[key], spec);
     if (i[key] === null) delete i[key];
@@ -180,7 +180,7 @@ const cleanPeer = raw => ({ ...raw, name: asStr(raw?.name), uid: asStr(raw?.uid)
 
 function cleanLinks(raw) {
   const l = raw && typeof raw === 'object' ? raw : {};
-  return { ...l, ...('github' in l ? { github: asStr(l.github) } : {}), ...('figma' in l ? { figma: strList(l.figma) } : {}), ...('notion' in l ? { notion: strList(l.notion) } : {}), ...('gdocs' in l ? { gdocs: strList(l.gdocs) } : {}) };
+  return { ...l, ...('github' in l ? { github: asStr(l.github) } : {}), ...('figma' in l ? { figma: strList(l.figma) } : {}), ...('notion' in l ? { notion: strList(l.notion) } : {}), ...('gdocs' in l ? { gdocs: strList(l.gdocs) } : {}), ...('discord' in l ? { discord: strList(l.discord).filter(v => /^\d{17,20}\/\d{17,20}$/.test(v)) } : {}) };
 }
 
 function cleanTeam(raw) {

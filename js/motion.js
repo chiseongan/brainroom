@@ -4,10 +4,10 @@
 
 const MOTION_CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const MOTION_FINE = matchMedia('(hover: hover) and (pointer: fine)').matches;
-const GLOW = '.feed-card, .rail-card, .card, .room-card, .meeting-card, .lp-step, .report-card, .ai-card, .item-card, .quest, .tl-row, .cmdk-card';
+const GLOW = '.ws-hero, .mt-hero, .rm-hero, .feed-card, .rail-card, .card, .room-card, .meeting-card, .lp-step, .report-card, .ai-card, .item-card, .quest, .tl-row, .cmdk-card';
 const TILT = '.room-card, .meeting-card, .lp-step';
 const MAGNET = '.lp-button, .btn.primary';
-const PARALLAX = '.hall';
+const PARALLAX = '.hall, .rm-stage .room';
 const motionRaf = { glow: 0, tilt: 0 };
 
 function motionTilt(el, e, maxDeg) {
@@ -47,7 +47,7 @@ function motionOnMove(e) {
   const tilt = e.target.closest?.(TILT);
   if (tilt) motionTilt(tilt, e, 4);
   const hall = e.target.closest?.(PARALLAX);
-  if (hall) motionTilt(hall, e, 1.6);
+  if (hall) motionTilt(hall, e, hall.closest('.ws-hero') ? 4.5 : hall.closest('.mt-hero, .rm-hero') ? 3.4 : 1.6);
   const magnet = e.target.closest?.(MAGNET);
   if (magnet) motionMagnet(magnet, e);
 }

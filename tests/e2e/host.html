@@ -88,7 +88,9 @@ async function axeCheck(w, where) {
   axeSource ??= await (await fetch('/e2e/axe.js')).text();
   if (!w.axe) w.eval(axeSource);
   // 나타나는 중에는 글자가 흐려서 색 대비를 잘못 잰다: 끝나는 애니메이션을 기다린다
-  await w.eval(`Promise.all(document.getAnimations().filter(a => a.effect.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})))`);
+  // 끝나지 않는 애니메이션이 있으면 시험 전체가 멈추므로 8초까지만 기다리고, 무엇이 남았는지 적는다
+  const stuck = await w.eval(`Promise.race([Promise.all(document.getAnimations().filter(a => a.effect.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))).then(() => ''), new Promise(r => setTimeout(() => r(JSON.stringify(document.getAnimations().filter(a => a.effect.getComputedTiming().iterations !== Infinity && a.playState !== 'finished').map(a => [a.animationName || a.transitionProperty || a.constructor.name, a.playState, a.effect.target && (a.effect.target.tagName + '.' + String(a.effect.target.className).split(' ')[0])]))), 8000))])`);
+  if (stuck) ok(false, `애니메이션이 끝나지 않음 (${where}): ${stuck.slice(0, 300)}`);
   const v = JSON.parse(await w.eval(`axe.run({ exclude: [['.toast.out']] }, { resultTypes: ['violations'] }).then(r => JSON.stringify(r.violations.map(v => ({ id: v.id, impact: v.impact, n: v.nodes.length, ex: v.nodes[0].target.join(' ').slice(0, 60), why: (v.nodes[0].any[0]?.message || '').slice(0, 100) }))))`));
   ok(!v.length, `접근성(axe): ${where}${v.length ? ` → ${v.map(x => `${x.id}×${x.n} ${x.ex} ${x.id === 'color-contrast' ? x.why : ''}`).join(' | ')}` : ''}`);
 }
@@ -1317,6 +1319,71 @@ async function scenarioNav() {
   closeFrame('uA');
 }
 
+// 회의실·내 방 히어로 + 이 기기에서 바로 회의 → 자동 회의록 → 결정·할 일·내 방으로
+async function scenarioMinutes() {
+  say('\n=== 회의실·내 방 히어로 + 바로 회의 · 자동 회의록');
+  closeAll();
+  const A = await open('uA');
+  await A.eval('{ authUser = null; guestMode = true; cloud.showSetup = false; state = sampleWorkspace(); go("meeting"); }');
+  ok(await A.eval('!!document.querySelector(".mt-hero .hall .iso") && !!document.querySelector(".mt-hero #exportBtn")'), '회의실 히어로: 무대 위 회의실 그림 + 초안 문서 버튼');
+  ok(await A.eval('document.querySelectorAll(".mt-hero .ws-stats [data-count]").length === 4'), '회의실 히어로: 숫자 4개');
+  await axeCheck(A, '회의실 히어로');
+  await A.eval('go("room", state.meId)');
+  ok(await A.eval('!!document.querySelector(".rm-hero .room-title") && !!document.querySelector(".rm-hero .room .iso") && !!document.querySelector("#addForm")'), '내 방 히어로: 제목·방 그림 + 담기 양식 유지');
+  await axeCheck(A, '내 방 히어로');
+  await A.eval('go("calls")');
+  ok(await A.eval('!!document.querySelector("#lmStartForm")'), '로그인 없이도 바로 회의 시작 양식');
+  await A.eval('document.querySelector("[data-lm=\\"demo\\"]").click()');
+  ok(await A.eval('minutesCur.decisions.length === 2 && minutesCur.actions.length === 4 && !!document.querySelector("#modal .minutes")'), '샘플 회의 → 회의록 (결정 2 · 할 일 4)');
+  await axeCheck(A, '자동 회의록');
+  const before = await A.eval('JSON.stringify([state.decisions.length, state.quests.length, state.items.length])');
+  await A.eval('document.querySelector("[data-min=\\"decide\\"]").click(); document.querySelector("[data-min=\\"quests\\"]").click(); document.querySelector("[data-min=\\"save\\"]").click(); document.querySelector("[data-min=\\"decide\\"]").click();');
+  const [d0, q0, i0] = JSON.parse(before);
+  ok(await A.eval(`state.decisions.length === ${d0} + 2 && state.quests.length === ${q0} + 4 && state.items.length === ${i0} + 1`), '버튼 하나로 결정 2·퀘스트 4·내 방 회의록 1 (두 번 눌러도 한 번만)');
+  await A.eval('closeModal(); go("calls")');
+  // 카메라·마이크가 없는 환경에서도 글로 적는 회의로 진행된다
+  await A.eval('{ const f = document.getElementById("lmStartForm"); f.elements.cam.checked = false; f.elements.stt.checked = false; f.elements.title.value = "주간 점검"; f.requestSubmit(); }');
+  await until(() => A.eval('!!document.querySelector(".lm-stage")'));
+  ok(await A.eval('!!document.querySelector(".lm-stage #lmLineForm")'), '회의 화면: 발언자 선택 + 직접 적기');
+  await A.eval(`{ const say = (i, t) => { document.querySelectorAll("[data-lm-speaker]")[i].click(); const f = document.getElementById("lmLineForm"); f.elements.text.value = t; f.requestSubmit(); };
+    say(1, "중간 발표 슬라이드는 제가 수요일까지 만들게요"); say(2, "인터뷰 대상은 열 명으로 하기로 했어요"); }`);
+  ok(await A.eval('lm.lines.length === 2 && lm.lines[0].memberId === state.members[1].id'), '누른 사람 이름으로 발언이 기록됨');
+  await axeCheck(A, '바로 회의 화면');
+  await A.eval('document.querySelector("[data-lm=\\"end\\"]").click()');
+  ok(await A.eval('!lm.on && minutesCur.title === "주간 점검" && minutesCur.decisions.length === 1 && minutesCur.actions[0].due === "수요일"'), '끝내면 바로 회의록 (결정 1 · 할 일 기한 수요일)');
+  await A.eval('closeModal()');
+  closeFrame('uA');
+}
+
+// 연결 허브: 서비스마다 버튼 하나 · Discord · 카카오 끌어다 놓기
+async function scenarioHub() {
+  say('\n=== 연결 허브: 원클릭 연동');
+  closeAll();
+  const A = await open('uA');
+  await A.eval('(async () => { authUser = null; guestMode = true; cloud.showSetup = false; state = sampleWorkspace(); await loadSampleApi(); go("integrations"); })()');
+  await until(() => A.eval('document.querySelectorAll(".hub-tile").length === 7'));
+  ok(await A.eval('["github","figma","notion","gdocs","discord","kakao","meet"].every(k => !!document.querySelector(`.hub-tile[data-hub="${k}"]`))'), '허브에 7개 칸 (GitHub·Figma·Notion·Google 문서·Discord·카카오톡·회의)');
+  ok(await A.eval('document.querySelector(".hub-tile[data-hub=\\"discord\\"]").classList.contains("ready") && state.items.some(i => i.work?.source === "discord")'), '체험: Discord 연결됨 + 내가 쓴 메시지가 작업 기록으로');
+  ok(await A.eval('/연결 \\d\\/6/.test(document.querySelector(".hub-head").textContent)'), '연결 진행도 표시');
+  ok(await A.eval('!document.getElementById("integAdvanced").open && !!document.querySelector("#integAdvanced #kakaoFile")'), '토큰 입력 칸은 "고급"으로 접힘');
+  await axeCheck(A, '연결 허브');
+  // '설정'·'연결하기'는 그 서비스의 고급 칸을 펼쳐 강조한다
+  await A.eval('document.querySelector(".hub-tile[data-hub=\\"github\\"] [data-ig=\\"open:github\\"]").click()');
+  ok(await A.eval('document.getElementById("integAdvanced").open && document.getElementById("integ-github").classList.contains("flash")'), '"설정" → 고급 칸이 펼쳐지고 GitHub 설정이 강조됨');
+  ok(await A.eval('(() => { const g = guestMode, c = aiCardCfg; guestMode = false; aiCardCfg = { features: { oauth: {} } }; const off = hubConnectHTML("discord"); aiCardCfg = { features: { oauth: { github: "gid" } } }; const gh = hubConnectHTML("github"); guestMode = g; aiCardCfg = c; return off.includes("disabled") && /data-ig="(oauth|open):github"/.test(gh); })()'), 'Discord 봇이 없으면 "준비 중", GitHub은 버튼 하나 (원클릭 또는 연결하기)');
+  ok(await A.eval('parseDiscordChannel("https://discord.com/channels/123456789012345678/234567890123456789") === "123456789012345678/234567890123456789" && !parseDiscordChannel("https://discord.com/channels/@me/1")'), 'Discord 채널 링크 해석 (DM 링크는 거절)');
+  await A.eval('{ const f = document.querySelector("#integ-discord [data-ig-form=\\"discord-channel\\"]"); f.elements.v.value = "https://discord.com/channels/123456789012345678/234567890123456789"; f.requestSubmit(); }');
+  await until(() => A.eval('(state.links.discord || []).length === 1'));
+  ok(await A.eval('state.links.discord[0] === "123456789012345678/234567890123456789"'), '채널 링크를 붙여넣으면 방 공용 채널로 저장');
+  // 카카오톡 칸에 파일을 끌어다 놓으면 가져오기 창이 열린다
+  await A.eval(`{ const dt = new DataTransfer(); dt.items.add(new File([SAMPLE_KAKAO], "캡스톤 3조.txt", { type: "text/plain" }));
+    const zone = document.querySelector('[data-drop="kakao"]'); zone.dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true })); zone.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true })); }`);
+  await until(() => A.eval('!!document.getElementById("kakaoImportForm")'));
+  ok(await A.eval('!!document.getElementById("kakaoImportForm")'), '카카오톡 파일을 끌어다 놓으면 가져오기 창');
+  await A.eval('closeModal()');
+  closeFrame('uA');
+}
+
 // 온라인 팀에서 마일스톤·산출물이 Firestore로 동기화되고 다른 팀원에게 보이는가
 async function scenarioCockpitSync() {
   say('\n=== 코크핏 온라인 동기화: 마일스톤·산출물');
@@ -1348,8 +1415,10 @@ async function run() {
   if (ONLY === 'cockpit') { await scenarioCockpit(); closeAll(); return; }
   if (ONLY === 'rail') { await scenarioRail(); closeAll(); return; }
   if (ONLY === 'nav') { await scenarioNav(); closeAll(); return; }
+  if (ONLY === 'minutes') { await scenarioMinutes(); closeAll(); return; }
+  if (ONLY === 'hub') { await scenarioHub(); closeAll(); return; }
   if (ONLY === 'kakao') { await scenarioKakao(); closeAll(); return; }
-  if (!ONLY) { await scenarioDesign(); await scenarioLanding(); await scenarioCockpit(); await scenarioRail(); await scenarioNav(); await scenarioKakao(); await scenarioCockpitSync(); await scenarioUi(); }
+  if (!ONLY) { await scenarioDesign(); await scenarioLanding(); await scenarioCockpit(); await scenarioRail(); await scenarioNav(); await scenarioMinutes(); await scenarioHub(); await scenarioKakao(); await scenarioCockpitSync(); await scenarioUi(); }
   if (!ONLY || ONLY === 'room') {
     const ctx = await scenarioRoom();
     await scenarioCalls(ctx);

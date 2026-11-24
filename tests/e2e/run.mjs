@@ -91,7 +91,7 @@ try {
   await send('Page.enable');
   await send('Page.navigate', { url: `${ORIGIN}/e2e/host.html?proxy=${encodeURIComponent(PROXY)}${process.argv[2] ? `&only=${process.argv[2]}` : ''}` });
   let printed = 0, done = false;
-  const deadline = Date.now() + 8 * 60 * 1000;
+  const deadline = Date.now() + Number(process.env.E2E_DEADLINE_MIN || 8) * 60 * 1000; // 느린 기계에서는 E2E_DEADLINE_MIN=30 처럼 늘린다
   while (!done && Date.now() < deadline) {
     await sleep(1000);
     const r = await send('Runtime.evaluate', { expression: 'JSON.stringify({ log: window.LOG || [], done: !!window.DONE })', returnByValue: true });

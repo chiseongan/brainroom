@@ -11,8 +11,11 @@ function authActive() {
   return AUTH_ENABLED && !guestMode;
 }
 
-if (FIREBASE_CONFIG.apiKey && typeof firebase === 'undefined') {
+// 설정은 있는데 SDK가 안 왔다 = 오프라인(설치형 앱)이거나 gstatic이 막힌 네트워크. 데모 모드로 열고, 연결되면 새로 고쳐 로그인을 연다
+const AUTH_SDK_MISSING = Boolean(FIREBASE_CONFIG.apiKey) && typeof firebase === 'undefined';
+if (AUTH_SDK_MISSING) {
   console.warn('Firebase SDK를 불러오지 못해 데모 모드로 실행합니다. (인터넷 연결 확인)');
+  addEventListener('online', () => { if (!state) location.reload(); }); // 작업 중이면 끊지 않는다
 }
 
 function initAuth(onChange) {

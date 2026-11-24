@@ -21,10 +21,13 @@ MONTHLY_BUDGET_KRW = "50000"
 DAILY_BUDGET_KRW = "5000"
 KRW_PER_USD = "1400"
 DAILY_REQUESTS_PER_USER = "60"
+DAILY_REQUESTS_PER_USER_PLAN = "180"  # 팀·수업 플랜 코드(X-BR-License)가 붙은 요청의 하루 한도
 # OAuth 앱의 공개 client id (비밀 값은 secret으로). 비워 두면 그 서비스의 OAuth 연결 버튼이 안 보인다
 NOTION_CLIENT_ID = ""
 FIGMA_CLIENT_ID = ""
 GITHUB_CLIENT_ID = ""
+# Discord 앱의 Application ID (= OAuth client id). 봇 토큰·client secret은 secret으로
+DISCORD_CLIENT_ID = ""
 # 콘텐츠 프록시(/v1/proxy/{github|figma|notion}/*)는 비밀키가 필요 없어 배포하면 바로 켜진다
 # (클라이언트 토큰을 그 서비스 형식으로 전달만 하고 저장하지 않음, 읽기 전용 경로 allowlist). 기본 upstream은 각 공식 API
 # GITHUB_API_URL / FIGMA_API_URL / NOTION_API_URL  # 테스트에서만 다른 주소로 주입
@@ -40,4 +43,6 @@ GITHUB_CLIENT_ID = ""
 #   NOTION_CLIENT_SECRET     Notion OAuth
 #   FIGMA_CLIENT_SECRET      Figma OAuth
 #   GITHUB_CLIENT_SECRET     GitHub OAuth
+#   DISCORD_CLIENT_SECRET    Discord OAuth (누가 어느 서버에 있는지 확인)
+#   DISCORD_BOT_TOKEN        Discord 봇 (채널 메시지 읽기 전용, Message Content Intent 켜기)
 #   TURN_KEY_ID, TURN_KEY_API_TOKEN   Cloudflare Realtime TURN (회의 중계)

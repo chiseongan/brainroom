@@ -163,6 +163,7 @@ function renderSetup() {
       <div class="logo">🧠</div>
       <h1>BrainRoom</h1>
       <p class="lead">각자 찾아본 자료가 <b>방 인테리어</b>가 되는 팀 브레인스토밍 오피스</p>
+      ${typeof AUTH_SDK_MISSING !== 'undefined' && AUTH_SDK_MISSING ? '<p class="notice">📡 지금은 오프라인이거나 Google 서비스에 연결하지 못했어요. 연결되면 자동으로 로그인 화면이 열려요. 그동안 이 기기에서만 쓰는 팀을 만들거나 샘플을 체험할 수 있어요.</p>' : ''}
       ${setupFormHTML(false)}
       <div class="or">또는</div>
       <button class="btn" id="sampleBtn">🎲 샘플 팀으로 체험하기</button>
@@ -343,22 +344,9 @@ function renderRoom(memberId) {
 
   app.innerHTML = `
   <section class="room-view">
-    <div class="page-head">
-      <div>
-        <button class="btn ghost sm" data-go="meeting">← 회의실</button>
-        <h1 style="--mc:${m.color}" class="room-title">${esc(m.name)}의 방 <span class="badge">${activityStatus(p)}</span>${isOnline(m.id) ? ' <span class="badge online-badge">● 접속 중</span>' : ''}</h1>
-      </div>
-      <div class="room-nav">
-        ${state.members.filter(o => o.id !== memberId).map(o =>
-          `<button class="btn sm" data-go="room" data-member="${o.id}" style="--mc:${o.color}"><i class="dot"></i>${esc(o.name)}</button>`).join('')}
-      </div>
-    </div>
+    ${roomHeroHTML(m, p, mine)}
 
     <div class="room-layout">
-      <div class="room-stage">
-        ${roomHTML(memberId)}
-        <p class="muted hint">책장·포스트잇·화이트보드·소품을 클릭하면 모인 자료를 볼 수 있어요</p>
-      </div>
       <aside class="room-side">
         <h2 class="sr-only">${mine ? '내 방 도구' : '방 정보'}</h2>
         ${mine ? `
@@ -391,6 +379,7 @@ function renderRoom(memberId) {
       </aside>
     </div>
   </section>`;
+  if (typeof wsCountUp === 'function') wsCountUp(app);
 }
 
 function handleAdd(form) {
@@ -428,16 +417,7 @@ function renderMeeting() {
 
   app.innerHTML = `
   <section class="meeting-view">
-    <div class="page-head">
-      <div>
-        <p class="eyebrow">MEETING ROOM · 함께 모이는 곳</p>
-        <h1>${esc(state.teamName)} 회의실</h1>
-        <p class="muted">벽의 문이나 팀원 캐릭터를 누르면 그 팀원의 방으로 들어가요. 테이블을 누르면 아래 보드로 이동해요.</p>
-      </div>
-      <button class="btn primary" id="exportBtn">📝 초안 문서 만들기</button>
-    </div>
-
-    ${hallHTML()}
+    ${meetHeroHTML(onTable, recs)}
     ${memberStatusHTML()}
 
     <div class="page-head board-head" id="board">
@@ -508,6 +488,7 @@ function renderMeeting() {
     </div>
   </section>`;
 
+  if (typeof wsCountUp === 'function') wsCountUp(app);
   requestAnimationFrame(drawLinks);
   if (typeof initHallPlayer === 'function') requestAnimationFrame(initHallPlayer);
 }
@@ -734,7 +715,10 @@ function renderTopbar() {
     b.classList.toggle('active', active);
     if (active) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     if (b.dataset.go === 'room') b.dataset.member = state.meId;
+    // 좁은 화면에서 메뉴가 가로로 넘칠 때, 지금 있는 화면의 탭이 보이도록 당긴다
+    if (active && b.scrollIntoView && document.getElementById('nav').scrollWidth > document.getElementById('nav').clientWidth + 1) b.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   });
+  navEdge();
   $('#meSwitch').hidden = authActive();
   // 교수자는 팀원 명단에 없으므로 로그인 계정 이름을 쓴다
   const me = member(state.meId) || { name: authUser?.name || '메뉴', color: '#64748b' };
@@ -767,6 +751,7 @@ document.addEventListener('keydown', e => {
 });
 
 function render() {
+  document.getElementById('boot')?.remove(); // 스크립트 도착 전 로딩 화면은 첫 그리기에서 치운다
   app.classList.remove('landing');
   if (!authReady) {
     app.innerHTML = '<div class="loading">불러오는 중…</div>';
@@ -795,6 +780,7 @@ function render() {
   else if (state.view === 'report') renderReport();
   else if (state.view === 'calls') renderMeetings();
   else if (state.view === 'integrations') { renderIntegrations(); fillAiUsage(); }
+  else if (state.view === 'pricing') renderPricing();
   else renderMeeting();
   if (panelSpec) renderPanel();
   if (!isProfView()) scheduleWorkSync(); // 연동 도구에서 새 작업 가져오기 (15분마다)
@@ -929,6 +915,7 @@ document.addEventListener('submit', e => {
   } else if (form.id === 'memberForm') {
     const name = new FormData(form).get('name').trim();
     if (!name) return;
+    if (typeof planMemberRoom === 'function' && !planMemberRoom()) { openUpgradeModal('team', `팀원 ${PLAN_FREE_MEMBERS + 1}명부터는 팀 플랜이에요`); return; }
     addMember(name);
     form.reset();
     toast(`${name}님의 방이 생겼어요`);
@@ -1013,3 +1000,12 @@ window.addEventListener('resize', () => { if (state?.view === 'meeting') drawLin
 state = loadState();
 render();
 initAuth(cloudOnAuth);
+
+// 좁은 화면의 가로 스크롤 메뉴: 끝까지 밀면 오른쪽 흐림을 지운다 (더 없다는 뜻)
+function navEdge() {
+  const nav = document.getElementById('nav');
+  if (!nav) return;
+  nav.classList.toggle('at-end', nav.scrollLeft + nav.clientWidth >= nav.scrollWidth - 2);
+}
+document.getElementById('nav')?.addEventListener('scroll', navEdge, { passive: true });
+addEventListener('resize', navEdge);

@@ -92,7 +92,7 @@ OAuth를 쓰려면 각 서비스의 앱 설정에 돌아올 주소(`https://chis
 3. **배포**: `npx wrangler deploy` → 나온 주소를 `js/ai-config.js`의 `PROXY_URL`에 넣고 앱을 배포합니다.
 4. 이제 연동 화면 Notion 카드의 **"Notion 계정으로 연결 (원클릭)"**을 누르면 Notion 승인 화면에서 **공유할 페이지를 고르기만** 하면 됩니다. 페이지를 따로 등록하지 않아도 승인한 페이지(하위 페이지 포함) 전부에서 내 수정·댓글을 가져옵니다.
 
-Figma·GitHub도 같은 방식입니다: Figma는 https://www.figma.com/developers/apps 에서 앱을 만들고 `FIGMA_CLIENT_ID`/`FIGMA_CLIENT_SECRET`, GitHub는 Settings → Developer settings → OAuth Apps에서 만들고 `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`.
+서비스별 단계(GitHub·Figma·Notion·Discord 봇)는 `docs/연동-설정.md`에 정리돼 있습니다. Figma·GitHub도 같은 방식입니다: Figma는 https://www.figma.com/developers/apps 에서 앱을 만들고 `FIGMA_CLIENT_ID`/`FIGMA_CLIENT_SECRET`, GitHub는 Settings → Developer settings → OAuth Apps에서 만들고 `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`.
 
 **Chrome 확장**: 앱과 별개로 zip으로 전달합니다. `extension/manifest.json`의 버전을 올리고 `python tools/build_extension_zip.py`로 만드세요. 개발용 localhost 권한은 빠집니다.
 

@@ -4,6 +4,7 @@ let tlFilter = { member: 'all', type: 'all' };
 let aiImport = null;   // 불러온 대화 파일에서 읽은 대화 목록
 let profSel = 0;       // 교수자 보기에서 선택한 팀 (0 = 현재 워크스페이스)
 let profCourse = 'all';
+let profSort = 'default'; // 교수자 보기 팀 정렬: default | attention | weekLow | recent
 
 function fmtDate(ts, withTime = true) {
   const d = new Date(ts);
@@ -49,6 +50,66 @@ function memberStatusHTML() {
         <span class="sc-bubble">💬 ${latest ? `${TYPE_META[latest.type].icon} ${esc(trunc(latest.title, 18))}` : '아직 기록 없음'}</span>
       </button>`;
   }).join('')}</div>`;
+}
+
+// ---------- 회의실·개인 방 히어로 (꾸밈: 기능과 id는 그대로) ----------
+
+function heroStat(n, label) {
+  return `<div><dd data-count="${n}">${n}</dd><dt>${label}</dt></div>`;
+}
+
+// 회의실: 어두운 무대 위에 방이 떠 있고, 커서를 따라 빛과 기울기가 움직인다.
+function meetHeroHTML(onTable, recs) {
+  const votes = onTable.reduce((s, it) => s + it.votes.length, 0);
+  const top = recs[0];
+  const live = state.members.filter(m => isOnline(m.id));
+  return `
+  <section class="mt-hero" aria-label="회의실 현황">
+    <div class="mt-hero-copy">
+      <p class="eyebrow">MEETING ROOM · 함께 모이는 곳</p>
+      <h1 class="mt-hero-title">${esc(state.teamName)} <em>회의실</em><span>.</span></h1>
+      <p class="mt-hero-sub">벽의 문이나 팀원 캐릭터를 누르면 그 팀원의 방으로 들어가요. 테이블을 누르면 아래 보드로 이동해요.</p>
+      <dl class="ws-stats">${heroStat(onTable.length, '테이블 자료')}${heroStat(votes, '투표')}${heroStat(recs.length, '추천 연결')}${heroStat(state.members.length, '팀원')}</dl>
+      <div class="ws-hero-actions">
+        <button class="btn primary" id="exportBtn">📝 초안 문서 만들기</button>
+        <button class="btn" data-scroll="board">테이블 보드로 ↓</button>
+      </div>
+    </div>
+    <div class="mt-stage">
+      ${hallHTML()}
+      ${live.length ? `<p class="mt-live"><i class="live-dot"></i>${live.map(m => esc(m.name)).join(' · ')} 접속 중</p>` : ''}
+      ${top ? `<div class="mt-spot">
+        <span class="mt-spot-k">🔗 추천 연결</span>
+        <span class="mt-spot-t"><i class="dot" style="--mc:${member(top.a.memberId).color}"></i>${esc(trunc(top.a.title, 14))}<b>↔</b><i class="dot" style="--mc:${member(top.b.memberId).color}"></i>${esc(trunc(top.b.title, 14))}</span>
+        ${top.a.table && top.b.table ? '' : `<button class="btn sm" data-rec="${top.a.id},${top.b.id}">테이블에 올리기</button>`}
+      </div>` : ''}
+    </div>
+  </section>`;
+}
+
+// 개인 방: 팀원 고유색 아우라 속에 방이 크게 떠 있다. 방 자체(roomHTML)는 그대로.
+function roomHeroHTML(m, p, mine) {
+  const themes = p.themes.slice(0, 4);
+  return `
+  <section class="rm-hero" style="--mc:${m.color}" aria-label="${esc(m.name)}의 방">
+    <div class="rm-hero-copy">
+      <button class="btn ghost sm" data-go="meeting">← 회의실</button>
+      <p class="eyebrow">${mine ? 'MY ROOM · 내 방' : 'VISITING · 구경 중'}</p>
+      <h1 class="room-title rm-hero-title">${esc(m.name)}의 방 <span class="badge">${activityStatus(p)}</span>${isOnline(m.id) ? ' <span class="badge online-badge">● 접속 중</span>' : ''}</h1>
+      <p class="rm-hero-sub">${themes.length
+        ? `${themes.map(t => `<span class="chip">${t.theme.emoji} ${esc(t.theme.name)}</span>`).join(' ')} 에 관심이 많아요.`
+        : mine ? '기록을 담으면 키워드에 맞는 물건이 방에 하나씩 놓여요.' : '아직 비어 있는 방이에요.'}</p>
+      <dl class="ws-stats">${heroStat(p.items.length, '기록')}${heroStat(p.decor.length, '방의 물건')}${heroStat(p.themes.length, '관심 주제')}${heroStat(p.talks.length, '회의 발언')}</dl>
+      <div class="room-nav" aria-label="다른 팀원의 방">
+        ${state.members.filter(o => o.id !== m.id).map(o =>
+          `<button class="btn sm" data-go="room" data-member="${o.id}" style="--mc:${o.color}"><i class="dot"></i>${esc(o.name)}</button>`).join('')}
+      </div>
+    </div>
+    <div class="rm-stage room-stage">
+      ${roomHTML(m.id)}
+      <p class="muted hint">책장·포스트잇·화이트보드·소품을 클릭하면 모인 자료를 볼 수 있어요</p>
+    </div>
+  </section>`;
 }
 
 // ---------- 타임라인 (RQ-7) ----------
@@ -273,7 +334,7 @@ function renderReport() {
         <h1>기여 리포트</h1>
         <p class="muted">점수를 매기지 않아요. 팀원별로 남긴 기록의 종류와 근거 링크만 보여줘요. 최종 평가는 교수자가 해요.</p>
       </div>
-      <button class="btn" data-tr="corr-open">✏️ 기여 보정 요청</button>
+      <div class="page-actions"><button class="btn" data-tr="corr-open">✏️ 기여 보정 요청</button><button class="btn primary" data-print-report title="팀 요약 1장을 PDF로 저장 (수업·팀 플랜)">📄 학기 리포트 PDF</button></div>
     </div>
     ${weeklyCardHTML(state)}
     <div class="report-grid">
@@ -452,7 +513,37 @@ function profTeams() {
   return [{ ws: sanitizeForProf(state), kind: 'current' }, ...files];
 }
 
+// 교수가 먼저 살펴볼 팀의 신호. 점수가 아니라 "기록이 거의 없거나 한 사람에게 몰렸다" 같은 사실만 말한다
+function profAttention(ws, st = teamStats(ws)) {
+  const why = [];
+  if (!st.sum) why.push('기록 없음');
+  else {
+    if (st.bias === '편중 높음') why.push(`한 사람 ${Math.round(st.topShare * 100)}%`);
+    if (!st.weekItems) why.push('이번 주 기록 없음');
+    if (st.silent.length && st.sum) why.push(`${st.silent.length}명 기록 없음`);
+  }
+  return why;
+}
+function profLastActive(ws) { return Math.max(0, ...(ws.items || []).map(i => i.createdAt || 0)); }
+function profSorted(teams) {
+  const keyed = teams.map(t => { const st = teamStats(t.ws); return { t, st, why: profAttention(t.ws, st), last: profLastActive(t.ws) }; });
+  const by = {
+    default: (a, b) => a.t.idx - b.t.idx,
+    attention: (a, b) => b.why.length - a.why.length || a.st.weekItems - b.st.weekItems || a.t.idx - b.t.idx,
+    weekLow: (a, b) => a.st.weekItems - b.st.weekItems || a.t.idx - b.t.idx,
+    recent: (a, b) => b.last - a.last || a.t.idx - b.t.idx,
+  }[profSort] || ((a, b) => a.t.idx - b.t.idx);
+  return keyed.sort(by);
+}
+
 function renderProfessor() {
+  planStartTrial(); // 교수자 기능을 처음 연 날부터 체험이 시작된다
+  if (!planAllows('class')) {
+    // 결제 벽 뒤에 실제 팀(없으면 샘플)의 리포트를 흐리게 깔아, 잠긴 것이 무엇인지 보여 준다
+    const first = profTeams()[0]?.ws || (typeof sampleWorkspace === 'function' ? sampleWorkspace() : null);
+    app.innerHTML = paywallHTML('class', '교수자 보기는 수업 플랜 기능이에요', '수업의 모든 팀을 한 화면에서 보고, 팀마다 근거가 붙은 학기 리포트를 PDF로 남겨요. 학생은 계속 무료예요.', { preview: first });
+    return;
+  }
   const all = profTeams();
   const courses = [...new Set(all.map(t => t.ws.course || '수업명 없음'))];
   const teams = all.map((t, idx) => ({ ...t, idx })).filter(t => profCourse === 'all' || (t.ws.course || '수업명 없음') === profCourse);
@@ -463,6 +554,7 @@ function renderProfessor() {
       <div class="logo">🎓</div><h1>교수자 보기</h1>
       <p class="lead">아직 볼 수 있는 팀이 없어요.<br>팀장에게 <b>교수자 초대 링크</b>를 받아 열거나, 팀 제출 파일을 추가하세요.</p>
       <label class="btn file-btn">📂 팀 제출 파일 추가<input type="file" accept=".json" id="profFile" hidden></label>
+      <p class="muted sm prof-empty-note">${planStatus().source === 'trial' ? `수업 플랜 ${BILLING.trialDays}일 체험이 시작됐어요 · ${planStatus().daysLeft}일 남음. ` : ''}팀이 들어오면 기록 횟수·결정 수·참여 편중이 팀마다 보이고, 학기말엔 <a href="assets/sample-report.pdf" target="_blank" rel="noopener">이런 리포트</a>를 PDF로 받아요.</p>
     </div></section>`;
     return;
   }
@@ -480,21 +572,26 @@ function renderProfessor() {
       <div class="filters">
         <label>수업 <select id="profCourse"><option value="all">전체</option>
           ${courses.map(c => `<option ${profCourse === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+        <label>정렬 <select id="profSort">${[['default', '기본'], ['attention', '살펴볼 팀 먼저'], ['weekLow', '이번 주 기록 적은 순'], ['recent', '최근 활동 순']].map(([v, l]) => `<option value="${v}" ${profSort === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         ${state.cloudProf ? '<button class="btn" data-cloud="refresh">🔄 새로고침</button>' : ''}
         <label class="btn file-btn">📂 팀 제출 파일 추가<input type="file" accept=".json" id="profFile" hidden></label>
+        <button class="btn primary" data-print-prof-report title="선택한 팀의 학기 리포트를 PDF로 저장">📄 학기 리포트 PDF</button>
       </div>
     </div>
+    ${planBannerHTML('class')}
+    ${typeof profWelcomeHTML === 'function' ? profWelcomeHTML({ teams: all.length }) : ''}
 
-    <div class="prof-grid">${teams.map(({ ws, kind, fileIdx, idx }) => {
-      const s = teamStats(ws);
+    ${(() => { const n = profSorted(teams).filter(x => x.why.length).length; return teams.length > 1 && n ? `<p class="prof-attn-note sm" role="status"><b>살펴볼 팀 ${n}곳</b> · 기록이 없거나 한 사람에게 몰린 팀이에요. 점수가 아니라 기록 횟수 기준이고, 연동하지 않았을 수도 있어요.</p>` : ''; })()}
+    <div class="prof-grid">${profSorted(teams).map(({ t: { ws, kind, fileIdx, idx }, st: s, why }) => {
       return `
-      <article class="card prof-card ${idx === profSel ? 'sel' : ''}">
+      <article class="card prof-card ${idx === profSel ? 'sel' : ''} ${why.length ? 'attn' : ''}">
         <header><h2>${esc(ws.teamName)}</h2><span class="muted sm">${esc(ws.course || '수업명 없음')}${{ current: ' · 이 워크스페이스', cloud: ' · 🌐 온라인' }[kind] || ` · ${fmtDate(ws.exportedAt, false)} 제출 파일`}</span></header>
         <div class="count-row">
           <span class="count"><span>이번 주 기록</span><b>${s.weekItems}</b></span>
           <span class="count"><span>이번 주 결정</span><b>${s.weekDecisions}</b></span>
           <span class="count"><span>전체 결정</span><b>${s.decisions}</b></span>
         </div>
+        ${why.length ? `<p class="prof-attn sm"><span aria-hidden="true">👀</span> <b>살펴볼 팀</b> · ${why.map(esc).join(' · ')}</p>` : ''}
         <p class="sm">참여 편중: <b class="bias bias-${s.bias.replace(/\s/g, '')}">${s.bias}</b>${s.sum ? ` · 최다 ${esc(s.top.m.name)} ${Math.round(s.topShare * 100)}%` : ''}</p>
         ${s.silent.length ? `<p class="sm muted">기록 없음: ${s.silent.map(m => esc(m.name)).join(', ')} (연동하지 않았을 수 있어요)</p>` : ''}
         <div class="modal-actions">
@@ -684,6 +781,9 @@ document.addEventListener('change', e => {
     importProfTeam(t.files[0]);
   } else if (t.id === 'profCourse') {
     profCourse = t.value;
+    render();
+  } else if (t.id === 'profSort') {
+    profSort = t.value;
     render();
   } else if (t.name === 'kind' && t.closest('#corrForm')) {
     document.querySelectorAll('#corrForm [data-kind]').forEach(el => { el.hidden = el.dataset.kind !== t.value; });

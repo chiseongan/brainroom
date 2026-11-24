@@ -28,16 +28,187 @@ function landingHTML(ctaHTML) {
         <div class="lp-track" aria-hidden="true"><span>01</span><span class="lp-trackline"></span><span>03</span></div><div class="lp-scroll-cue" aria-hidden="true">MOVE YOUR CURSOR · SCROLL TO ZOOM ↓</div>
       </div>
     </section>
-    <section class="lp-intro" aria-labelledby="lpIntroTitle"><div class="lp-eyebrow">01 / THE IDEA</div><div><h2 id="lpIntroTitle">좋은 아이디어는<br><span>혼자 완성되지 않으니까.</span></h2><p>한 사람의 메모, 또 다른 사람의 질문, 우연히 발견한 자료까지. 각자의 생각이 만나는 순간 우리 팀만의 방향이 시작됩니다.</p></div></section>
-    <section class="lp-steps" aria-labelledby="lpStepsTitle"><div class="lp-section-header"><span class="lp-eyebrow" id="lpStepsTitle">02 / HOW IT WORKS</span><span class="lp-eyebrow">THINK BETTER, TOGETHER</span></div>
-      <div class="lp-grid">
-        <article class="lp-step"><span class="lp-step-index">01 / COLLECT</span><h3>흩어진 생각을 모으고</h3><p>GitHub 커밋·이슈, 노션 문서, 피그마 작업과 메모를 한 피드에 담아요.</p></article>
-        <article class="lp-step"><span class="lp-step-index">02 / CONNECT</span><h3>서로의 관점을 연결하고</h3><p>팀원들의 기록에서 새로운 연결점을 발견해요.</p></article>
-        <article class="lp-step"><span class="lp-step-index">03 / CREATE</span><h3>함께 다음을 만들어요</h3><p>모인 생각을 마일스톤·산출물·결정으로 정리해요.</p></article>
-      </div></section>
+    ${worldHTML()}
+    <section class="lp-cases" id="lpCases" aria-labelledby="lpCasesTitle">
+      <div class="lp-section-head"><p class="lp-eyebrow">USE CASES · 이런 때 써요</p><h2 id="lpCasesTitle">팀플에서 자주 벌어지는 일,<br><span>기록으로 가볍게 풀어요.</span></h2></div>
+      <div class="lp-case-grid">
+        <article class="lp-case">
+          <p class="lp-case-who">조별과제 팀</p>
+          <h3>"내가 뭘 했는지"가 어디에도 안 남아요</h3>
+          <p class="lp-case-sit">GitHub 커밋, Figma 시안, Notion 문서, 카카오톡 대화에 흩어진 작업이 마감 직전에야 한꺼번에 불려 나와요.</p>
+          <ul class="lp-case-gain"><li>연결해 두면 한 피드에 시간순으로 쌓여요</li><li>회의에서 정한 것은 근거와 함께 결정으로 남아요</li><li>학생은 계속 무료예요</li></ul>
+          <button class="lp-case-go" type="button" data-lp-scroll="lpStart">무료로 시작하기 <span aria-hidden="true">↗</span></button>
+        </article>
+        <article class="lp-case">
+          <p class="lp-case-who">교수·조교</p>
+          <h3>팀이 스무 개면, 누가 뭘 했는지 알 수가 없어요</h3>
+          <p class="lp-case-sit">발표만 보고는 팀 안의 기여를 가늠하기 어렵고, 분쟁이 생기면 근거가 없어요.</p>
+          <ul class="lp-case-gain"><li>학생이 공유를 허락한 기록만 보여요 (서버 규칙으로 강제)</li><li>기록이 없거나 한 사람에게 몰린 팀을 먼저 보여 줘요</li><li>점수는 없고, 학기말에 팀마다 1장 리포트(PDF)를 받아요</li></ul>
+          <button class="lp-case-go" type="button" data-lp-scroll="lpProf">교수님께 안내 보기 <span aria-hidden="true">↗</span></button>
+        </article>
+        <article class="lp-case">
+          <p class="lp-case-who">동아리·사이드 프로젝트</p>
+          <h3>회의에서 정한 게 자꾸 사라져요</h3>
+          <p class="lp-case-sit">"그거 하기로 했잖아"가 카톡 어딘가에 묻히고, 누가 맡았는지도 흐려져요.</p>
+          <ul class="lp-case-gain"><li>카메라 켜고 회의하면 회의록이 저절로 써져요: 결정·할 일·담당·기한까지</li><li>"~하기로 했다"는 말을 결정 후보로 뽑아 줘요</li><li>결정마다 근거가 된 기록이 붙어요</li><li>8명까지 무료, 더 큰 팀은 팀 플랜</li></ul>
+          <button class="lp-case-go" type="button" data-lp-scroll="lpPricing">요금 보기 <span aria-hidden="true">↗</span></button>
+        </article>
+      </div>
+      <p class="lp-case-note">위 상황은 팀플에서 흔한 일을 정리한 것이고, 실제 사용자 후기가 아니에요. 샘플 팀으로 먼저 눌러 보고 판단하세요.</p>
+    </section>
+    <section class="lp-pricing" id="lpPricing" aria-labelledby="lpPricingTitle">
+      <div class="lp-section-head"><p class="lp-eyebrow">03 / PLANS</p><h2 id="lpPricingTitle">학생은 무료.<br><span>수업과 팀은 필요한 만큼만.</span></h2><p class="lp-pricing-lead">조별과제의 "누가 뭘 했나" 분쟁을 줄이고 싶은 교수님, 결정이 사라지는 게 싫은 팀을 위해.</p></div>
+      ${typeof pricingHTML === 'function' ? pricingHTML({ landing: true }) : ''}
+      <div class="lp-prof" id="lpProf">
+        <div class="lp-prof-copy">
+          <p class="lp-eyebrow">FOR PROFESSORS · 교수님께</p>
+          <h3>조별과제 "누가 뭘 했나"를<br><span>근거로 끝내세요.</span></h3>
+          <p>학생이 공유를 허락한 기록만 보이고, 점수는 매기지 않아요. 학기말에 팀마다 근거가 붙은 1장 요약을 PDF로 받습니다.</p>
+          <ol class="lp-prof-steps">
+            <li><b>팀장이 교수자 초대 링크를 보냅니다</b><span>링크를 열고 Google 계정으로 로그인하면 끝. 설치 없음.</span></li>
+            <li><b>교수자 보기에서 팀별 현황을 봅니다</b><span>기록 횟수 · 결정 수 · 참여 편중. 수업별로 묶여요.</span></li>
+            <li><b>학기말에 학기 리포트 PDF를 받습니다</b><span>팀원별 기록 종류와 근거, 확정한 결정 목록.</span></li>
+          </ol>
+          <div class="lp-cta lp-prof-cta">
+            <a class="lp-button dark" href="assets/sample-report.pdf" target="_blank" rel="noopener">샘플 리포트 PDF 보기 <span aria-hidden="true">↗</span></a>
+            <button class="lp-button" type="button" data-plan-buy="class">${typeof pilotApplied === 'function' && pilotApplied() ? '파일럿 신청함 · 다시 보내기' : '파일럿 신청하기'} <span aria-hidden="true">↗</span></button>
+            ${typeof planBank === 'function' && planBank() ? '<button class="lp-button" type="button" data-plan-quote="class">견적서 PDF</button>' : ''}
+          </div>
+          ${typeof pilotApplied === 'function' && pilotApplied() ? '<p class="lp-prof-applied">✓ 신청을 보냈어요. 영업일 1일 안에 라이선스 코드가 메일로 가요. 그동안 교수자 보기는 14일 체험으로 바로 쓸 수 있어요.</p>' : ''}
+        </div>
+      </div>
+    </section>
     <section class="lp-end" id="lpStart"><div class="lp-eyebrow">A LITTLE SPACE FOR BIG IDEAS</div><h2>우리의 생각이<br>시작되는 공간.</h2><p>생각을 모으는 새로운 방법, BrainRoom.</p>${ctaHTML}
       <div class="lp-footer"><strong>BrainRoom.</strong><span>흩어진 팀플 조각을 한곳에</span></div></section>
   </div>`;
+}
+
+// ---------- 세계 비행(스크롤 카메라) ----------
+// 힉스필드식 "장면 속으로 날아 들어가는" 랜딩을 영상 대신 앱의 아이소메트릭 엔진으로 그린다.
+// 스크롤이 카메라를 움직인다: 장면 안으로 계속 앞으로 날아 들어가고, 그 끝에서 다음 장면이 멀리 나타나 커진다 (뒤로 빠지는 컷 없음).
+// 장면은 샘플 팀 데이터로 그린 실제 방·회의실·코크핏이라 제품과 똑같이 생겼다. 꾸밈이므로 inert·aria-hidden.
+const LW_SCENES = [
+  { id: 'idea', eyebrow: '01 / THE IDEA', title: '좋은 아이디어는<br><span>혼자 완성되지 않으니까.</span>', body: '한 사람의 메모, 또 다른 사람의 질문, 우연히 찾은 자료. 지금은 각자의 책상에 흩어져 있어요.', tags: ['메모', '질문', '자료'], fx: '50%', fy: '52%' },
+  { id: 'collect', eyebrow: '02 / HOW IT WORKS · COLLECT', title: '흩어진 생각을<br><span>모으고</span>', body: 'GitHub 커밋·이슈, 노션 문서, 피그마 작업, 카카오톡 대화와 메모가 내 방 책장·보드·화이트보드로 모여요.', tags: ['GitHub', 'Figma', 'Notion', '카카오톡'], fx: '46%', fy: '58%' },
+  { id: 'connect', eyebrow: 'CONNECT', title: '서로의 관점을<br><span>연결하고</span>', body: '회의실 테이블에 각자 찾은 것을 올리면 겹치는 키워드가 실로 이어지고, 정한 말은 결정 후보가 돼요.', tags: ['회의', '연결', '결정'], fx: '50%', fy: '60%' },
+  { id: 'create', eyebrow: 'CREATE', title: '함께 다음을<br><span>만들어요</span>', body: '모인 기록이 마일스톤·산출물·기여도로 정리돼요. 점수가 아니라 근거가 남아요.', tags: ['마일스톤', '산출물', '리포트'], fx: '50%', fy: '45%' },
+];
+
+// 장면 안의 그림은 클릭·초점을 받지 않는다 (data-go 같은 손잡이를 떼어 낸다)
+function lwInert(html) {
+  return html.replace(/\s(data-go|data-member|data-zone|data-scroll|tabindex|role)="[^"]*"/g, '');
+}
+
+function lwSceneContent(k) {
+  const ms = state.members;
+  if (k === 0) return `<div class="lw-scatter">${ms.slice(0, 4).map((m, i) => `<div class="lw-mini" style="--i:${i};--mc:${m.color}">${roomHTML(m.id, { mini: true })}</div>`).join('')}</div>`;
+  if (k === 1) return `<div class="lw-room">${roomHTML(ms[0].id)}</div>`;
+  if (k === 2) return hallHTML().replace(/<div class="hall-hint"[\s\S]*?<\/div>/, '');
+  const cards = feedFilter(state.items, {}).slice(0, 2).map(it => feedCardHTML(it, 2)).join('');
+  return `<div class="lw-cockpit"><div class="lw-cockpit-feed"><p class="eyebrow">01 / COLLECT · 모으고</p><h2>활동 피드</h2><div class="feed-list">${cards}</div></div><div class="lw-cockpit-rail rail">${railHTML()}</div></div>`;
+}
+
+function worldHTML() {
+  // 샘플 팀을 잠깐 빌려 그린 뒤 원래 상태로 되돌린다 (저장하지 않음)
+  const prevState = typeof state !== 'undefined' ? state : null;
+  const prevGuest = typeof guestMode !== 'undefined' ? guestMode : false;
+  const prevSuppress = typeof saveSuppressed !== 'undefined' ? saveSuppressed : false;
+  let scenes = '';
+  try {
+    saveSuppressed = true; guestMode = true;
+    state = sampleWorkspace();
+    scenes = LW_SCENES.map((sc, k) => `<div class="lw-scene" data-scene="${k}" style="--fx:${sc.fx};--fy:${sc.fy}"><div class="lw-cam">${lwInert(lwSceneContent(k))}</div></div>`).join('');
+  } catch (e) {
+    console.warn('세계 장면을 그리지 못했어요', e);
+  } finally {
+    state = prevState; guestMode = prevGuest; saveSuppressed = prevSuppress;
+  }
+  const copies = LW_SCENES.map((sc, k) => `<article class="lw-copy" data-copy="${k}"><span class="lw-num">${String(k + 1).padStart(2, '0')} / ${String(LW_SCENES.length).padStart(2, '0')}</span><p class="lp-eyebrow">${sc.eyebrow}</p><h3>${sc.title}</h3><p class="lw-body">${sc.body}</p><ul class="lw-tags">${sc.tags.map(t => `<li>${t}</li>`).join('')}</ul></article>`).join('');
+  const dots = LW_SCENES.map((sc, k) => `<button type="button" class="lw-dot" data-dot="${k}" aria-label="${k + 1}번째 장면으로"><i></i></button>`).join('');
+  return `
+    <section class="lp-world" id="lpWorld" style="--lw-n:${LW_SCENES.length}" aria-labelledby="lpWorldTitle">
+      <h2 id="lpWorldTitle" class="sr-only">02 / HOW IT WORKS — BrainRoom이 하는 일</h2>
+      <div class="lw-stage" id="lwStage">
+        <div class="lw-sky" aria-hidden="true"></div>
+        <div class="lw-scenes" aria-hidden="true" inert>${scenes}</div>
+        <div class="lw-copies">${copies}</div>
+        <nav class="lw-route" aria-label="장면 이동">${dots}</nav>
+        <div class="lw-cue" aria-hidden="true"><span>SCROLL TO FLY IN</span><i></i></div>
+      </div>
+    </section>`;
+}
+
+let lwCtl = null;
+function initWorld() {
+  if (lwCtl) lwCtl.stop();
+  lwCtl = null;
+  const section = document.getElementById('lpWorld');
+  const stage = document.getElementById('lwStage');
+  if (!section || !stage) return;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const scenes = [...stage.querySelectorAll('.lw-scene')];
+  const cams = scenes.map(s => s.querySelector('.lw-cam'));
+  const copies = [...stage.querySelectorAll('.lw-copy')];
+  const dots = [...stage.querySelectorAll('.lw-dot')];
+  const N = scenes.length;
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const smooth = t => { t = clamp(t); return t * t * (3 - 2 * t); };
+  let active = -1, raf = 0, tilt = { x: 0, y: 0 };
+
+  function paint() {
+    raf = 0;
+    const rect = section.getBoundingClientRect();
+    const distance = section.offsetHeight - stage.offsetHeight;
+    const p = clamp(-rect.top / Math.max(1, distance));
+    stage.style.setProperty('--lw-p', p.toFixed(4));
+    const g = p * N; // 장면 번호 + 진행도
+    for (let k = 0; k < N; k++) {
+      const v = g - k; // 이 장면 안에서 0→1 (이음새에서는 살짝 넘치게 두어 앞뒤 장면이 겹친다)
+      const u = clamp(v);
+      const before = v < -.15, after = v > 1.15;
+      // 카메라: 멀리서(0.72) 안으로(1.75) 계속 날아 들어간다. 다음 장면은 멀리서 나타나 커지므로 뒤로 빠지는 컷이 없다
+      const zoom = k === N - 1 ? 0.76 + 0.26 * smooth(u) : 0.72 + 0.92 * clamp(v, -.15, 1.15) + .14;
+      const fadeIn = k === 0 ? 1 : smooth((v + .15) / .3);
+      const fadeOut = k === N - 1 ? 1 : 1 - smooth((v - .85) / .3);
+      const op = before || after ? 0 : fadeIn * fadeOut;
+      const sc = scenes[k];
+      sc.style.opacity = op.toFixed(3);
+      sc.style.visibility = op > .002 ? 'visible' : 'hidden';
+      sc.style.zIndex = String(10 + Math.round(op * 10) + (k === Math.floor(g) ? 5 : 0));
+      if (calm) { cams[k].style.transform = 'none'; }
+      else cams[k].style.transform = `perspective(1600px) rotateX(${(tilt.y * -1.4).toFixed(2)}deg) rotateY(${(tilt.x * 1.8).toFixed(2)}deg) translateY(${(-u * 4).toFixed(2)}vh) scale(${zoom.toFixed(4)})`;
+      // 글: 장면 중반에 또렷하다가 이음새 전에 사라진다
+      const cop = before || after ? 0 : smooth(u / .22) * (k === N - 1 ? 1 : 1 - smooth((u - .72) / .18));
+      const c = copies[k];
+      c.style.opacity = cop.toFixed(3);
+      c.style.visibility = cop > .002 ? 'visible' : 'hidden';
+      c.style.transform = calm ? 'none' : `translateY(${((.5 - u) * 3).toFixed(2)}vh)`;
+    }
+    const now = clamp(Math.floor(g), 0, N - 1);
+    if (now !== active) { active = now; dots.forEach((d, i) => { d.classList.toggle('on', i === now); d.setAttribute('aria-current', i === now ? 'step' : 'false'); }); }
+    stage.classList.toggle('lw-started', p > .02);
+  }
+  const queue = () => { if (!raf) raf = requestAnimationFrame(paint); };
+  function onMove(e) {
+    const r = stage.getBoundingClientRect();
+    tilt.x = clamp((e.clientX - r.left) / Math.max(1, r.width) - .5, -.5, .5);
+    tilt.y = clamp((e.clientY - r.top) / Math.max(1, r.height) - .5, -.5, .5);
+    queue();
+  }
+  dots.forEach((d, k) => d.addEventListener('click', () => {
+    const distance = section.offsetHeight - stage.offsetHeight;
+    window.scrollTo({ top: section.offsetTop + distance * ((k + .45) / N), behavior: calm ? 'auto' : 'smooth' });
+  }));
+  addEventListener('scroll', queue, { passive: true });
+  addEventListener('resize', queue, { passive: true });
+  if (!calm) addEventListener('pointermove', onMove, { passive: true });
+  function stop() {
+    cancelAnimationFrame(raf);
+    removeEventListener('scroll', queue); removeEventListener('resize', queue); removeEventListener('pointermove', onMove);
+    if (lwCtl && lwCtl.stop === stop) lwCtl = null;
+  }
+  lwCtl = { stop, scene: () => active };
+  paint();
 }
 
 // 시험과 화면 확인용: 지금 모래 연출의 상태
@@ -177,26 +348,37 @@ function initLanding() {
     // 모일수록 알갱이는 굵어지고 공의 색(테라코타)으로 물든다. 그래서 공이 갑자기 나타나지 않고 모래가 뭉쳐 공이 된다
     const tint = smooth((view.c - .25) / .6);
     const grow = 1 + view.c * 1.9;
+    const dense = view.c > .6;
     if (grainAlpha > .01) {
       groups.forEach((list, gi) => {
         ctx.fillStyle = grainColors[Math.floor(gi / LP_GRAIN_ALPHAS.length)];
         ctx.globalAlpha = grainAlpha * LP_GRAIN_ALPHAS[gi % LP_GRAIN_ALPHAS.length] * (1 - tint);
         if (ctx.globalAlpha < .01) return;
+        ctx.beginPath();
+        let qi = 0;
         for (const q of list) {
+          if (dense && (qi++ & 1)) continue; // 공으로 뭉친 뒤엔 겹치는 알갱이가 많아 절반만 그려도 같아 보인다
           const sx = cx + (q.x - cx) * z, sy = cy + (q.y - cy) * z;
           if (sx < -8 || sx > W + 8 || sy < -8 || sy > H + 8) continue;
           const gs = q.s * (1 + (z - 1) * .3) * grow;
-          ctx.fillRect(sx - gs / 2, sy - gs / 2, gs, gs);
+          if (gs < 1.9) ctx.fillRect(sx - gs / 2, sy - gs / 2, gs, gs);
+          else { ctx.moveTo(sx + gs / 2, sy); ctx.arc(sx, sy, gs / 2, 0, 6.2832); } // 굵어진 알갱이는 둥글게 (픽셀처럼 각지지 않게)
         }
+        ctx.fill();
       });
       if (tint > .01) {
         ctx.fillStyle = ballColor; ctx.globalAlpha = grainAlpha * tint;
+        ctx.beginPath();
+        let qi = 0;
         for (const q of parts) {
+          if (dense && (qi++ & 1)) continue;
           const sx = cx + (q.x - cx) * z, sy = cy + (q.y - cy) * z;
           if (sx < -8 || sx > W + 8 || sy < -8 || sy > H + 8) continue;
           const gs = q.s * (1 + (z - 1) * .3) * grow;
-          ctx.fillRect(sx - gs / 2, sy - gs / 2, gs, gs);
+          if (gs < 1.9) ctx.fillRect(sx - gs / 2, sy - gs / 2, gs, gs);
+          else { ctx.moveTo(sx + gs / 2, sy); ctx.arc(sx, sy, gs / 2, 0, 6.2832); }
         }
+        ctx.fill();
       }
     }
     // 단어: 충분히 확대되면 알갱이 자리에 글자가 드러난다
@@ -239,6 +421,9 @@ function initLanding() {
     const dt = Math.max(.008, (e.timeStamp - (pointer.ts || e.timeStamp)) / 1000 || .016);
     if (pointer.on) { pointer.vx = pointer.vx * .6 + ((x - pointer.x) / dt) * .4; pointer.vy = pointer.vy * .6 + ((y - pointer.y) / dt) * .4; }
     pointer.x = x; pointer.y = y; pointer.on = true; pointer.t = time; pointer.ts = e.timeStamp;
+    // 글은 커서 반대쪽으로 아주 조금 물러나 깊이가 생긴다 (CSS가 --px·--py를 읽는다)
+    stage.style.setProperty('--px', ((x / Math.max(1, W) - .5) * 2).toFixed(3));
+    stage.style.setProperty('--py', ((y / Math.max(1, H) - .5) * 2).toFixed(3));
   }
   function onLeave() { pointer.on = false; }
   let resizeTimer = 0;
@@ -252,9 +437,11 @@ function initLanding() {
     document.documentElement.removeEventListener('pointerleave', onLeave);
     removeEventListener('resize', onResize);
     if (lpCtl && lpCtl.stop === stop) lpCtl = null;
+    if (lwCtl) lwCtl.stop();
   }
 
   build();
+  initWorld();
   lpCtl = { stop, stats: () => ({ count: parts.length, zoom: view.z, converge: view.c, wordsVisible: stats.wordsVisible, displaced: stats.displaced }) };
   document.querySelectorAll('[data-lp-scroll]').forEach(b => {
     b.onclick = () => document.getElementById(b.dataset.lpScroll)?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth' });

@@ -47,6 +47,30 @@ const upstream = http.createServer(async (req, res) => {
   if (req.url === '/github-token') return send(200, { access_token: 'gho_x', scope: 'repo' });
   if (req.url === '/figma-token') return send(200, { access_token: 'figu_x', refresh_token: 'r', expires_in: 7776000, user_id_string: '123' });
   if (req.url === '/turn') return send(201, { iceServers: { urls: ['stun:stun.cloudflare.com:3478', 'turn:turn.cloudflare.com:3478?transport=udp'], username: 'u', credential: 'c' } });
+  // 가짜 Discord API (DISCORD_API_URL=`${U}/dc`)
+  if (req.url.startsWith('/dc/')) {
+    const p = req.url.slice(3), auth = req.headers.authorization || '';
+    if (p === '/oauth2/token') return send(200, { access_token: 'dc_user', refresh_token: 'dc_r', expires_in: 604800, scope: 'identify guilds' });
+    if (p.startsWith('/users/@me')) {
+      if (auth !== 'Bearer dc_user' && auth !== 'Bearer dc_other') return send(401, { message: '401: Unauthorized' });
+      if (p === '/users/@me') return send(200, auth === 'Bearer dc_user' ? { id: '111111111111111111', username: 'danyu', global_name: '김단유' } : { id: '666666666666666666', username: 'other' });
+      return send(200, auth === 'Bearer dc_user' ? [{ id: '222222222222222222', name: '캡스톤' }] : [{ id: '999999999999999999' }]);
+    }
+    if (auth !== 'Bot bt') return send(401, { message: 'bot auth' });
+    if (p === '/channels/333333333333333333') return send(200, { id: '333333333333333333', guild_id: '222222222222222222', name: '일반' });
+    if (p === '/channels/444444444444444444') return send(200, { id: '444444444444444444', guild_id: '999999999999999999', name: '남의 서버' });
+    if (p === '/channels/555555555555555555') return send(403, { message: 'Missing Access' });
+    if (p.startsWith('/channels/333333333333333333/messages')) {
+      const now = Date.now(), iso = d => new Date(now - d * 864e5).toISOString();
+      return send(200, [
+        { id: '9003', timestamp: iso(0.1), content: '발표 자료 초안 올렸어요', author: { id: '111111111111111111' } },
+        { id: '9002', timestamp: iso(0.2), content: '남이 쓴 비밀 이야기', author: { id: '777777777777777777' } },
+        { id: '9001', timestamp: iso(1), content: '', author: { id: '111111111111111111' } },
+        { id: '9000', timestamp: iso(40), content: '오래된 내 메시지', author: { id: '111111111111111111' } },
+      ]);
+    }
+    return send(404, {});
+  }
   // 가짜 GitHub·Figma·Notion API: 받은 경로·헤더·본문을 그대로 되돌려 준다 (…_API_URL=`${U}/gh|fg|nt`)
   if (req.url.startsWith('/gh/')) return send(200, { ok: true, path: req.url.slice(3), auth: req.headers.authorization || '' });
   if (req.url.startsWith('/fg/')) return send(200, { ok: true, path: req.url.slice(3), figmaToken: req.headers['x-figma-token'] || '', auth: req.headers.authorization || '' });
@@ -63,6 +87,7 @@ const env = {
   GITHUB_CLIENT_ID: 'gid', GITHUB_CLIENT_SECRET: 'gsec', GITHUB_TOKEN_URL: `${U}/github-token`,
   FIGMA_CLIENT_ID: 'fid', FIGMA_CLIENT_SECRET: 'fsec', FIGMA_TOKEN_URL: `${U}/figma-token`, FIGMA_REFRESH_URL: `${U}/figma-refresh`,
   TURN_KEY_ID: 'tk', TURN_KEY_API_TOKEN: 'tt', TURN_URL: `${U}/turn`,
+  DISCORD_CLIENT_ID: '123456789012345678', DISCORD_CLIENT_SECRET: 'dsec', DISCORD_BOT_TOKEN: 'bt', DISCORD_API_URL: `${U}/dc`,
   DAILY_REQUESTS_PER_USER: '5', MONTHLY_BUDGET_KRW: '50000', KRW_PER_USD: '1400',
 };
 const call = async (method, path, body, token, origin = 'http://localhost:5173') => {
@@ -161,6 +186,21 @@ ok((await call('GET', '/v1/usage')).status === 401, 'usage needs login');
 let last;
 for (let i = 0; i < 6; i++) last = await call('POST', '/v1/summarize', { kind: 'talk', text: '발표 자료 정리할게요' }, good);
 ok(last.status === 429 && last.body.error === 'daily_limit', 'daily per-user limit enforced');
+
+// 라이선스 코드 헤더: 맞는 코드면 하루 한도가 3배(15), 틀린 코드는 무시(5)
+const withLic = async (token, lic, e = env) => (await worker.fetch(new Request('https://proxy.test/v1/summarize', { method: 'POST', headers: { Origin: 'http://localhost:5173', Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-BR-License': lic }, body: JSON.stringify({ kind: 'ai', text: 'x' }) }), e));
+const licTok = await idToken({ sub: 'uid-license' });
+const licStatuses = [];
+for (let i = 0; i < 16; i++) licStatuses.push((await withLic(licTok, 'BR-TEAM-L4Y5Z-20')).status);
+ok(licStatuses.slice(0, 5).every(s => s === 200), `valid license: first 5 still ok (${licStatuses.slice(0, 5)})`);
+ok(licStatuses[14] === 200 && licStatuses[15] === 429, `valid license raises daily limit to 15 (${licStatuses.slice(13)})`);
+const licUsage = await call('GET', '/v1/usage', null, licTok);
+ok(licUsage.body.dailyLimit === 5 && licUsage.body.plan === 'free', 'usage without header reports free limit');
+const badTok = await idToken({ sub: 'uid-badlic' });
+const badStatuses = [];
+for (let i = 0; i < 6; i++) badStatuses.push((await withLic(badTok, 'BR-TEAM-L4Y5Z-21')).status);
+ok(badStatuses[5] === 429, 'wrong checksum is ignored (free limit)');
+ok(cfg.body.limits.dailyRequestsPerUserPlan === 15, `config exposes plan limit (${cfg.body.limits.dailyRequestsPerUserPlan})`);
 
 // 하루 예산: 사용자가 달라도 전체 합계로 막는다
 const tight = { ...env, DAILY_BUDGET_KRW: '0.01', DAILY_REQUESTS_PER_USER: '1000' };
@@ -275,6 +315,36 @@ ok((await px('GET', '/v1/proxy/slack/v1/x', { brToken: 'x' })).status === 404, '
 {
   const c = (await call('GET', '/v1/config')).body.proxy;
   ok(c.github === true && c.figma === true && c.notion === true, `config에 세 소스 모두 proxy:true (${JSON.stringify(c)})`);
+}
+
+// ---------- Discord: 봇이 읽고, 서버 멤버 확인 후 내 메시지만 ----------
+{
+  const tok = await idToken();
+  const dc = async (body, brToken = 'dc_user', t = tok) => {
+    const res = await worker.fetch(new Request('https://proxy.test/v1/discord/messages', {
+      method: 'POST', headers: { Origin: 'http://localhost:5173', 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}), ...(brToken ? { 'X-BR-Token': brToken } : {}) },
+      body: JSON.stringify(body),
+    }), { ...env, DAILY_REQUESTS_PER_USER: '100' });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  const c = (await call('GET', '/v1/config')).body.features;
+  ok(c.oauth.discord === '123456789012345678' && c.discord.bot && /scope=bot&permissions=66560$/.test(c.discord.invite), 'config: Discord client id + 읽기 전용 봇 초대 링크');
+  const ex = await call('POST', '/v1/oauth/discord', { code: 'dc1', redirectUri: 'http://localhost:5173/' }, tok);
+  ok(ex.status === 200 && ex.body.access_token === 'dc_user' && ex.body.user.id === '111111111111111111' && ex.body.user.name === '김단유', 'Discord OAuth 교환 + 누구인지(@me)');
+  const ok1 = await dc({ guildId: '222222222222222222', channelId: '333333333333333333', since: 0 });
+  ok(ok1.status === 200 && ok1.body.messages.length === 1 && ok1.body.messages[0].text === '발표 자료 초안 올렸어요' && ok1.body.channel.name === '일반', `내가 쓴 최근 메시지만 (남의 말·빈 메시지·30일 넘은 것 제외) (${ok1.body?.messages?.length})`);
+  ok(!JSON.stringify(ok1.body).includes('비밀'), '다른 사람 메시지는 응답에 절대 없음');
+  ok((await dc({ guildId: '222222222222222222', channelId: '444444444444444444' })).status === 403, '채널이 그 서버 것이 아니면 403');
+  ok((await dc({ guildId: '999999999999999999', channelId: '444444444444444444' })).body?.error === 'not_guild_member', '내가 없는 서버 채널은 403 not_guild_member');
+  ok((await dc({ guildId: '222222222222222222', channelId: '555555555555555555' })).body?.error === 'bot_not_in_channel', '봇이 못 보는 채널 → 초대 안내');
+  ok((await dc({ guildId: '222222222222222222', channelId: '333333333333333333' }, 'dc_expired')).status === 401, '만료된 Discord 토큰 → 401 (앱이 갱신)');
+  ok((await dc({ guildId: '222222222222222222', channelId: '333333333333333333' }, '')).status === 401, 'Discord 토큰 없으면 401');
+  ok((await dc({ guildId: '../x', channelId: '333333333333333333' })).status === 400, '잘못된 id 형식 → 400');
+  ok((await dc({ guildId: '222222222222222222', channelId: '333333333333333333' }, 'dc_user', null)).status === 401, 'BrainRoom 로그인 없으면 401');
+  const off = await worker.fetch(new Request('https://proxy.test/v1/discord/messages', { method: 'POST', headers: { Origin: 'http://localhost:5173', Authorization: `Bearer ${tok}`, 'X-BR-Token': 'dc_user', 'Content-Type': 'application/json' }, body: JSON.stringify({ guildId: '222222222222222222', channelId: '333333333333333333' }) }), { ...env, DISCORD_BOT_TOKEN: '' });
+  ok(off.status === 503, '봇 토큰이 없으면 503 discord_not_configured');
+  const cOff = (await worker.fetch(new Request('https://proxy.test/v1/config'), { ...env, DISCORD_BOT_TOKEN: '' }).then(r => r.json())).features.discord;
+  ok(!cOff.bot && cOff.invite === null, '봇 토큰이 없으면 초대 링크도 안 보임');
 }
 
 upstream.close();

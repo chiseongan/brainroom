@@ -559,8 +559,10 @@ function callOptionsHTML() {
 function renderMeetings() {
   if (!cloudOn()) {
     app.innerHTML = `
-    <section><div class="page-head"><div><p class="eyebrow">CALLS · 음성·화상</p><h1>회의</h1></div></div>
-      <p class="card">음성·화상 회의는 <b>온라인 방</b>에서만 할 수 있어요. 로그인한 뒤 🏠 방 목록에서 방을 만들거나 참여해 주세요.</p></section>`;
+    <section><div class="page-head"><div><p class="eyebrow">CALLS · 회의</p><h1>회의</h1>
+      <p class="muted">이 기기에서 바로 카메라 회의를 하고, 끝나면 회의록이 자동으로 써져요. 멀리 있는 팀원과 화상으로 함께하려면 로그인한 <b>온라인 방</b>에서 회의를 여세요.</p></div></div>
+      ${typeof localMeetingHTML === 'function' ? localMeetingHTML() : ''}</section>`;
+    if (typeof lmAttach === 'function') lmAttach();
     return;
   }
   const live = liveCalls();
@@ -608,6 +610,7 @@ function renderMeetings() {
         ${c.startedBy === myUid() || cloud.owner
           ? `<label class="check sm"><input type="checkbox" data-mt="share:${c.id}" ${c.shareProf ? 'checked' : ''}> 🎓 교수자에게 이 회의 <b>요약</b> 공유 <span class="muted">(녹취 원문은 공유하지 않아요)</span></label>`
           : `<p class="muted sm">${c.shareProf ? '🎓 교수자에게 요약이 공유됐어요' : '🎓 교수자에게 공유하지 않은 회의예요'}</p>`}
+        ${(c.lineCount ?? 0) > 0 ? `<div class="modal-actions" style="justify-content:flex-start"><button class="btn primary sm" data-lm="past" data-call="${c.id}">📋 회의록 보기 (결정·할 일·담당)</button></div>` : ''}
         <details open><summary>요약</summary><pre class="call-summary">${esc(c.summary || (Date.now() - (c.endedAt || 0) < CALL_ABANDONED_MS ? '요약하는 중…' : '요약이 없어요.'))}</pre></details>
         <details data-lines="${c.id}"><summary>전체 녹취록</summary><div class="call-lines">${pastLinesHTML(c.id)}</div></details>
         ${c.startedBy === myUid() || cloud.owner ? `<div class="modal-actions"><button class="btn ghost sm danger" data-mt="erase:${c.id}">🗑️ 이 회의 기록 지우기</button></div>` : ''}
@@ -675,7 +678,14 @@ document.addEventListener('click', async e => {
   if (act === 'end') {
     const id = arg || call.id;
     if (!await uiConfirm('회의를 끝낼까요?', '녹취록을 요약하고, 참여 중인 사람은 모두 나가져요.', { ok: '회의 끝내기', danger: true })) return;
-    return endCall(id).then(() => { if (call.id === id) leaveCall(false); toast('회의를 끝내고 요약했어요'); });
+    // 지금 보고 있던 녹취로 회의록을 바로 띄운다 (결정·할 일·담당 → 버튼 하나로 앱에 반영)
+    const ls = call.id === id ? call.lines.slice() : [];
+    const meta = { title: call.title, startedAt: call.joinedAt, endedAt: Date.now() };
+    return endCall(id).then(() => {
+      if (call.id === id) leaveCall(false);
+      toast('회의를 끝내고 요약했어요');
+      if (ls.length && typeof showMinutes === 'function') showMinutes(minutesFromLines(ls, meta));
+    });
   }
 });
 
