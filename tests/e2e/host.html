@@ -366,6 +366,18 @@ async function scenarioCalls({ A, B, C, T, mA, mB }) {
   ok(connected, '두 브라우저 음성 연결 성공 (Firestore 신호 + 실제 규칙)');
   await until(() => A.eval(`Boolean(call.pcs.get('uB')?.stream)`), 5000);
   ok(A.eval(`call.pcs.get('uB')?.stream?.getAudioTracks().length`) === 1, '상대 소리 트랙 도착');
+  // 카메라 없이 들어와서 회의 중에 켜기 → 다시 협상하지 않고 상대에게 영상이 간다
+  ok(!!A.document.querySelector('[data-mt="cam"]') && !!A.document.querySelector('[data-mt="mic"]'), '회의 창에 카메라·마이크 단추 (카메라 없이 들어와도)');
+  await A.eval('callSetCam(true)');
+  await until(() => B.eval(`(() => { const t = call.pcs.get('uA')?.stream?.getVideoTracks()[0]; return Boolean(t && t.readyState === 'live' && !t.muted); })()`), 15000);
+  ok(B.eval(`call.pcs.get('uA')?.stream?.getVideoTracks()[0]?.muted === false`), '나중에 켠 카메라 영상이 상대에게 도착');
+  await until(() => B.eval(`call.peers.get('uA')?.cam === true`), 8000);
+  ok(B.eval(`call.peers.get('uA')?.cam === true`), '상대 화면에 "카메라 켬" 반영');
+  await A.eval('callSetCam(false)');
+  ok(A.eval('!call.stream.getVideoTracks().length && !call.cam'), '카메라 끄기: 장치를 놓음');
+  await A.eval('callSetMic(false)');
+  ok(A.eval('!call.mic && call.stream.getAudioTracks().every(t => !t.enabled)'), '마이크 끄기: 내 소리 안 보냄');
+  await A.eval('callSetMic(true)');
   A.eval(`saveLine('다회용기 순환 서비스를 주제로 하기로 했어요')`);
   B.eval(`saveLine('설문은 제가 만들고 예산도 정리할게요')`);
   B.eval(`saveLine('제 전화번호는 010-1234-5678 입니다')`);
@@ -1360,6 +1372,58 @@ async function scenarioMinutes() {
   closeFrame('uA');
 }
 
+// 회의실 안에서 회의 + 카메라·마이크 켜기·끄기 (테스트용 가짜 카메라·마이크)
+async function scenarioDevices() {
+  say('\n=== 회의실 안 회의 · 카메라·마이크 켜기·끄기');
+  closeAll();
+  const A = await open('uA');
+  await A.eval('{ authUser = null; guestMode = true; cloud.showSetup = false; state = sampleWorkspace(); go("meeting"); }');
+  ok(await A.eval('/여기서 회의 시작/.test(document.querySelector(".mt-hero [data-lm=\\"here\\"]").textContent)'), '회의실 히어로에 "여기서 회의 시작"');
+  await A.eval('document.querySelector(".mt-hero [data-lm=\\"here\\"]").click()');
+  await until(() => A.eval('lm.on && !!document.querySelector(".meeting-view .lm-stage")'));
+  ok(await A.eval('state.view === "meeting" && !!document.querySelector(".meeting-view .lm-stage")'), '회의실 화면 안에서 회의 무대가 열림');
+  await until(() => A.eval('lm.mic && lm.cam'), 45000);
+  ok(await A.eval('lm.stream.getVideoTracks()[0]?.readyState === "live" && lm.stream.getAudioTracks()[0]?.readyState === "live"'), '카메라·마이크 켜짐 (실제 트랙)');
+  ok(await A.eval('document.getElementById("lmVideo").srcObject === lm.stream'), '내 영상이 무대에 나옴');
+  // 카메라 끄기 → 장치를 놓음, 다시 켜기 → 새 트랙
+  const camTrack = await A.eval('(window.__t = lm.stream.getVideoTracks()[0], true)');
+  await A.eval('document.querySelector("[data-lm=\\"cam\\"]").click()');
+  await until(() => A.eval('!lm.cam'));
+  ok(camTrack && await A.eval('!lm.stream.getVideoTracks().length && window.__t.readyState === "ended" && document.querySelector(".lm-video").classList.contains("no-video")'), '카메라 끄기: 트랙을 멈춰 장치를 놓고 화면은 이름 표시');
+  await A.eval('document.querySelector("[data-lm=\\"cam\\"]").click()');
+  await until(() => A.eval('lm.cam'));
+  ok(await A.eval('lm.stream.getVideoTracks()[0]?.readyState === "live" && document.getElementById("lmVideo").srcObject === lm.stream'), '카메라 다시 켜기: 새 트랙이 바로 화면에');
+  // 마이크 끄기 → 받아쓴 말은 버리고, 직접 적은 말은 남김
+  await A.eval('document.querySelector("[data-lm=\\"mic\\"]").click()');
+  await until(() => A.eval('!lm.mic'));
+  await A.eval('lmAddLine("마이크 끈 동안 들린 말"); lmAddLine("직접 적은 말입니다", { typed: true });');
+  ok(await A.eval('!lm.stream.getAudioTracks().length && lm.lines.length === 1 && lm.lines[0].text === "직접 적은 말입니다"'), '마이크 끄기: 장치를 놓고, 끈 동안 받아쓴 말은 남기지 않음');
+  await A.eval('document.querySelector("[data-lm=\\"mic\\"]").click()');
+  await until(() => A.eval('lm.mic && lm.stream.getAudioTracks()[0]?.readyState === "live"'));
+  ok(await A.eval('lm.mic'), '마이크 다시 켜기');
+  // 기기 고르기
+  await A.eval('document.querySelector("[data-lm=\\"devices\\"]").click()');
+  await until(() => A.eval('document.querySelectorAll("#lmDevices select option").length >= 2'));
+  ok(await A.eval('!!document.querySelector("#lmDevices [data-lm-dev=\\"cam\\"]") && !!document.querySelector("#lmDevices [data-lm-dev=\\"mic\\"]")'), '⚙ 기기: 카메라·마이크 고르기');
+  await axeCheck(A, '회의실 안 회의 무대');
+  // 다른 화면으로 가면 '회의 중' 알림, 돌아오면 무대
+  await A.eval('go("timeline")');
+  ok(await A.eval('lm.on && !!document.getElementById("lmPill") && /회의 중/.test(document.getElementById("lmPill").textContent)'), '다른 화면: 아래에 "회의 중" 알림 (회의는 계속)');
+  await A.eval('document.querySelector("#lmPill [data-lm=\\"back\\"]").click()');
+  ok(await A.eval('state.view === "meeting" && !!document.querySelector(".lm-stage") && !document.getElementById("lmPill")'), '"회의로 돌아가기" → 회의실 무대');
+  await A.eval('document.querySelector("[data-lm=\\"end\\"]").click()');
+  ok(await A.eval('!lm.on && !lm.stream && !!document.querySelector("#modal .minutes")'), '끝내면 장치를 모두 놓고 회의록');
+  await A.eval('closeModal()');
+  // 장치를 못 쓰면 원인별 안내 + 그래도 회의는 계속
+  const g = JSON.parse(await A.eval('getMedia({ audio: true, video: true, videoId: "없는-카메라" }).then(r => { const o = { a: r.stream.getAudioTracks().length, v: r.stream.getVideoTracks().length, e: r.errors.video }; r.stream.getTracks().forEach(t => t.stop()); return JSON.stringify(o); })'));
+  ok(g.a === 1 && g.v === 0 && !!g.e, `카메라만 실패해도 마이크는 씀 (${g.e})`);
+  await A.eval('showMediaHelp({ audio: "NotAllowedError", video: "NotAllowedError" }, () => {})');
+  ok(await A.eval('/사이트 정보|개인정보 보호/.test(document.getElementById("modal").textContent) && !!document.querySelector("[data-media=\\"retry\\"]")'), '권한이 막히면 해결 방법 안내 + 다시 시도');
+  await axeCheck(A, '카메라·마이크 안내');
+  await A.eval('closeModal()');
+  closeFrame('uA');
+}
+
 // 연결 허브: 서비스마다 버튼 하나 · Discord · 카카오 끌어다 놓기
 async function scenarioHub() {
   say('\n=== 연결 허브: 원클릭 연동');
@@ -1422,8 +1486,9 @@ async function run() {
   if (ONLY === 'nav') { await scenarioNav(); closeAll(); return; }
   if (ONLY === 'minutes') { await scenarioMinutes(); closeAll(); return; }
   if (ONLY === 'hub') { await scenarioHub(); closeAll(); return; }
+  if (ONLY === 'devices') { await scenarioDevices(); closeAll(); return; }
   if (ONLY === 'kakao') { await scenarioKakao(); closeAll(); return; }
-  if (!ONLY) { await scenarioDesign(); await scenarioLanding(); await scenarioCockpit(); await scenarioRail(); await scenarioNav(); await scenarioMinutes(); await scenarioHub(); await scenarioKakao(); await scenarioCockpitSync(); await scenarioUi(); }
+  if (!ONLY) { await scenarioDesign(); await scenarioLanding(); await scenarioCockpit(); await scenarioRail(); await scenarioNav(); await scenarioMinutes(); await scenarioDevices(); await scenarioHub(); await scenarioKakao(); await scenarioCockpitSync(); await scenarioUi(); }
   if (!ONLY || ONLY === 'room') {
     const ctx = await scenarioRoom();
     await scenarioCalls(ctx);

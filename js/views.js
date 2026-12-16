@@ -58,6 +58,15 @@ function heroStat(n, label) {
   return `<div><dd data-count="${n}">${n}</dd><dt>${label}</dt></div>`;
 }
 
+// 회의실 안에서 바로 회의: 온라인 방은 팀원과 화상회의(진행 중이면 참여), 아니면 이 기기에서
+function meetHereLabel() {
+  if (!guestMode && typeof cloudOn === 'function' && cloudOn()) {
+    if (typeof call !== 'undefined' && call.id) return '🔴 회의 중';
+    return (state.calls || []).some(c => c.status === 'live') ? '🎥 진행 중인 회의 참여' : '🎥 여기서 화상회의 시작';
+  }
+  return typeof lm !== 'undefined' && lm.on ? '🔴 회의 중 · 아래로' : '🎥 여기서 회의 시작';
+}
+
 // 회의실: 어두운 무대 위에 방이 떠 있고, 커서를 따라 빛과 기울기가 움직인다.
 function meetHeroHTML(onTable, recs) {
   const votes = onTable.reduce((s, it) => s + it.votes.length, 0);
@@ -71,7 +80,8 @@ function meetHeroHTML(onTable, recs) {
       <p class="mt-hero-sub">벽의 문이나 팀원 캐릭터를 누르면 그 팀원의 방으로 들어가요. 테이블을 누르면 아래 보드로 이동해요.</p>
       <dl class="ws-stats">${heroStat(onTable.length, '테이블 자료')}${heroStat(votes, '투표')}${heroStat(recs.length, '추천 연결')}${heroStat(state.members.length, '팀원')}</dl>
       <div class="ws-hero-actions">
-        <button class="btn primary" id="exportBtn">📝 초안 문서 만들기</button>
+        <button class="btn primary" data-lm="here">${meetHereLabel()}</button>
+        <button class="btn" id="exportBtn">📝 초안 문서 만들기</button>
         <button class="btn" data-scroll="board">테이블 보드로 ↓</button>
       </div>
     </div>
@@ -87,28 +97,42 @@ function meetHeroHTML(onTable, recs) {
   </section>`;
 }
 
-// 개인 방: 팀원 고유색 아우라 속에 방이 크게 떠 있다. 방 자체(roomHTML)는 그대로.
+// 개인 방: 이름과 상태 → 보기 탭(방 · 작업 · 취향 맵, js/roomviews.js) → 아래 담기 양식
 function roomHeroHTML(m, p, mine) {
   const themes = p.themes.slice(0, 4);
-  return `
-  <section class="rm-hero" style="--mc:${m.color}" aria-label="${esc(m.name)}의 방">
-    <div class="rm-hero-copy">
-      <button class="btn ghost sm" data-go="meeting">← 회의실</button>
-      <p class="eyebrow">${mine ? 'MY ROOM · 내 방' : 'VISITING · 구경 중'}</p>
-      <h1 class="room-title rm-hero-title">${esc(m.name)}의 방 <span class="badge">${activityStatus(p)}</span>${isOnline(m.id) ? ' <span class="badge online-badge">● 접속 중</span>' : ''}</h1>
-      <p class="rm-hero-sub">${themes.length
-        ? `${themes.map(t => `<span class="chip">${t.theme.emoji} ${esc(t.theme.name)}</span>`).join(' ')} 에 관심이 많아요.`
-        : mine ? '기록을 담으면 키워드에 맞는 물건이 방에 하나씩 놓여요.' : '아직 비어 있는 방이에요.'}</p>
-      <dl class="ws-stats">${heroStat(p.items.length, '기록')}${heroStat(p.decor.length, '방의 물건')}${heroStat(p.themes.length, '관심 주제')}${heroStat(p.talks.length, '회의 발언')}</dl>
-      <div class="room-nav" aria-label="다른 팀원의 방">
-        ${state.members.filter(o => o.id !== m.id).map(o =>
-          `<button class="btn sm" data-go="room" data-member="${o.id}" style="--mc:${o.color}"><i class="dot"></i>${esc(o.name)}</button>`).join('')}
-      </div>
-    </div>
+  const others = state.members.filter(o => o.id !== m.id);
+  const variant = typeof roomVariant === 'function' ? roomVariant() : 'theme';
+  const fact = (n, label) => `<div><dt>${label}</dt><dd data-count="${n}">${n}</dd></div>`;
+  const stage = variant === 'profile' ? profileViewHTML(m, p)
+    : variant === 'taste' ? tasteViewHTML(m, p, mine)
+    : `${typeof themePickerHTML === 'function' ? themePickerHTML(m, mine) : ''}
     <div class="rm-stage room-stage">
       ${roomHTML(m.id)}
-      <p class="muted hint">책장·포스트잇·화이트보드·소품을 클릭하면 모인 자료를 볼 수 있어요</p>
-    </div>
+      <div class="rm-foot">
+        <dl class="rm-facts">${fact(p.items.length, '기록')}${fact(p.decor.length, '물건')}${fact(p.themes.length, '관심 주제')}${fact(p.talks.length, '회의 발언')}</dl>
+        <p class="rm-hint">책장·보드·화이트보드·물건을 누르면 모인 기록이 열려요</p>
+      </div>
+    </div>`;
+  return `
+  <section class="rm-hero rv-${variant}" style="--mc:${m.color}" aria-label="${esc(m.name)}의 방">
+    ${typeof roomVariantBarHTML === 'function' ? roomVariantBarHTML() : ''}
+    <header class="rm-head">
+      <div class="rm-head-main">
+        <button class="rm-back" data-go="meeting"><span aria-hidden="true">←</span> 회의실</button>
+        <h1 class="room-title rm-title">${esc(m.name)}의 방</h1>
+        <p class="rm-meta">
+          <span class="rm-state"><i aria-hidden="true"></i>${mine ? '내 방' : '구경 중'} · ${activityStatus(p)}</span>${isOnline(m.id) ? '<span class="rm-online">접속 중</span>' : ''}
+        </p>
+        <p class="rm-sub">${themes.length
+          ? `${themes.map(t => `<b>${esc(t.theme.name)}</b>`).join(', ')}에 관심이 많아요.`
+          : mine ? '기록을 담으면 그 키워드에 맞는 물건이 방에 놓여요.' : '아직 비어 있는 방이에요.'}</p>
+      </div>
+      ${others.length ? `<nav class="rm-others" aria-label="다른 팀원의 방">
+        <span class="rm-others-label">다른 방</span>
+        ${others.map(o => `<button class="rm-other" data-go="room" data-member="${o.id}" style="--mc:${o.color}"><i aria-hidden="true"></i>${esc(o.name)}</button>`).join('')}
+      </nav>` : ''}
+    </header>
+    ${stage}
   </section>`;
 }
 

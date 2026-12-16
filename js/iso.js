@@ -15,6 +15,8 @@ const OUTLINE = 'stroke="#1b1b2a" stroke-opacity=".24" stroke-width="1" stroke-l
     <linearGradient id="brWall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".75" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#3b2a1a" stop-opacity=".14"/></linearGradient>
     <linearGradient id="brSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fc8ef"/><stop offset=".72" stop-color="#d4ecf8"/><stop offset="1" stop-color="#eef6ea"/></linearGradient>
     <linearGradient id="brSun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c9" stop-opacity=".5"/><stop offset="1" stop-color="#fff3c9" stop-opacity="0"/></linearGradient>
+    <linearGradient id="brSunClay" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <radialGradient id="brGlowClay"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
     <radialGradient id="brGlow"><stop offset="0" stop-color="#ffe9a8" stop-opacity=".55"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/></radialGradient>
   </defs></svg>`);
 })();
@@ -55,6 +57,43 @@ function shade(hex, amt) {
 function trunc(s, n) {
   s = String(s ?? '');
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
+}
+
+// ---------- 방 테마 (시안 C) ----------
+// 방 전체 색을 테마의 두 색(어두운 끝·밝은 끝) 사이로 옮기고, 내 기록(책·포스트잇·모니터)과 나만 팀원 색으로 남긴다.
+// 남길 색은 ink()로 rgb() 형태로 써 두면 roomThemeSVG()가 건드리지 않는다.
+const UI_FONT = "Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
+const ROOM_THEMES = [
+  { id: 'original', name: '기본', note: '지금 방 그대로' },
+  { id: 'clay', name: '화이트 모형', note: '건축 모형처럼 하얗게', dark: '#2e2d2b', light: '#f7f6f3', sky: '#e6e8ea', tintAmt: 0.04 },
+  { id: 'night', name: '한밤', note: '불 끈 방, 기록만 빛나게', dark: '#0d0f18', light: '#7a809c', sky: '#1c2236', tintAmt: 0.08 },
+  { id: 'blueprint', name: '블루프린트', note: '설계 도면처럼', dark: '#123463', light: '#d9e6f8', sky: '#2a5390', tintAmt: 0 },
+  { id: 'pastel', name: '파스텔', note: '색은 살리고 부드럽게', pastel: true },
+];
+const ROOM_THEME_BY_ID = Object.fromEntries(ROOM_THEMES.map(t => [t.id, t]));
+
+function ink(hex) {
+  return `rgb(${hexToRgb(hex).join(',')})`;
+}
+
+function themeTone(hex, t, tint) {
+  if (t.pastel) return mix(mix(hex, '#ffffff', 0.42), tint, 0.06);
+  const lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const [r, g, b] = hexToRgb(hex).map(lin);
+  const light = (0.2126 * r + 0.7152 * g + 0.0722 * b) ** (1 / 2.4); // 사람 눈의 밝기 0~1
+  return mix(mix(t.dark, t.light, 0.26 + 0.74 * light ** 0.8), tint, t.tintAmt);
+}
+
+function roomThemeSVG(svg, themeId, tint) {
+  const t = ROOM_THEME_BY_ID[themeId];
+  if (!t || themeId === 'original') return svg;
+  const memo = new Map();
+  const tone = hex => memo.get(hex) || memo.set(hex, themeTone(hex, t, tint)).get(hex);
+  let out = svg
+    .replace(/(fill|stroke|stop-color)="(#[0-9a-fA-F]{6})"/g, (_, attr, hex) => `${attr}="${tone(hex.toLowerCase())}"`)
+    .replaceAll(PIXEL_FONT, UI_FONT);
+  if (!t.pastel) out = out.replaceAll('url(#brSky)', t.sky).replaceAll('url(#brSun)', 'url(#brSunClay)').replaceAll('url(#brGlow)', 'url(#brGlowClay)');
+  return out;
 }
 
 // ---------- 기본 도형 ----------
@@ -407,11 +446,12 @@ function avatarLook(m) {
   };
 }
 
-function avatar(x, y, m, { bubble = '', tag = true, attrs = '' } = {}) {
+function avatar(x, y, m, { bubble = '', tag = true, attrs = '', clay = false } = {}) {
   const { skin, hair, pants, style } = avatarLook(m);
   const [cx, cy] = iso(x, y);
-  const shirt = m.color;
-  const sleeve = shade(shirt, -0.1);
+  // 테마가 있는 방(roomThemeSVG)에서도 옷은 팀원 색으로 남긴다
+  const shirt = clay ? ink(m.color) : m.color;
+  const sleeve = clay ? ink(shade(m.color, -0.1)) : shade(shirt, -0.1);
   const line = 'stroke="#1b1b2a" stroke-opacity=".28" stroke-width=".8"';
   const hx = cx, hy = cy - 69;
   const headY = cy - 54;

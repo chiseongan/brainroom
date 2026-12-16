@@ -33,6 +33,7 @@ function liveCalls() {
 // ---------- 회의 시작 / 참여 / 나가기 ----------
 
 async function startCall(title, opts) {
+  if (guestMode || !cloudOn()) return toast('온라인 방에서만 화상회의를 열 수 있어요');
   const ref = callsRef().doc();
   try {
     await ref.set({
@@ -47,21 +48,18 @@ async function startCall(title, opts) {
 }
 
 async function joinCall(id, { cam = false, stt = true } = {}) {
+  if (guestMode || !cloudOn()) return toast('온라인 방에서만 화상회의에 참여할 수 있어요');
   if (call.id) return toast('이미 회의에 참여 중이에요');
-  if (!navigator.mediaDevices?.getUserMedia) return toast('이 브라우저에서는 회의를 할 수 없어요 (Chrome·Edge 권장)');
-  try {
-    call.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      video: cam ? { width: { ideal: 640 }, height: { ideal: 360 } } : false,
-    });
-  } catch (e) {
-    console.error(e);
-    return toast(cam ? '마이크·카메라를 쓸 수 있게 허용해 주세요' : '마이크를 쓸 수 있게 허용해 주세요');
-  }
+  if (typeof RTCPeerConnection === 'undefined') return toast('이 브라우저에서는 회의를 할 수 없어요 (Chrome·Edge·Safari 권장)');
+  // 카메라·마이크가 막혀도 듣기·글로 적기로 들어간다. 회의 중에 언제든 다시 켤 수 있다 (js/media.js)
+  const got = await getMedia({ audio: true, video: cam });
+  call.stream = got.stream;
+  cam = got.stream.getVideoTracks().length > 0;
+  mediaNotice(got.errors, () => { callSetMic(true); if (got.errors.video) callSetCam(true); });
   const c = callsRef().doc(id);
   // 프록시에 회의 중계 서버(TURN)가 있으면 직접 연결이 막힌 네트워크에서도 이어지게 함께 쓴다
   const iceServers = [...ICE_SERVERS, ...(await turnIceServers())];
-  Object.assign(call, { id, joinedAt: Date.now(), mic: true, cam, lines: [], interim: '', sigChain: Promise.resolve(), iceServers });
+  Object.assign(call, { id, joinedAt: Date.now(), mic: got.stream.getAudioTracks().length > 0, cam, lines: [], interim: '', sigChain: Promise.resolve(), iceServers });
   call.title = liveCalls().find(x => x.id === id)?.title || '회의';
   try {
     await c.collection('peers').doc(myUid()).set({
@@ -88,7 +86,8 @@ async function joinCall(id, { cam = false, stt = true } = {}) {
     }),
   );
   window.addEventListener('beforeunload', markLeft);
-  if (stt) startStt();
+  call.sttWant = stt;
+  if (stt && call.mic) startStt();
   renderDock();
   render();
 }
@@ -206,18 +205,29 @@ function onPeers(snap) {
   // 두 사람이 동시에 연결을 시작하지 않도록 uid가 작은 쪽이 먼저 건다
   for (const [uid, p] of active) {
     if (call.pcs.has(uid)) continue;
-    const conn = makePeer(uid, p.joinedAt);
-    if (myUid() < uid) sendOffer(uid, conn);
+    const offerer = myUid() < uid;
+    const conn = makePeer(uid, p.joinedAt, offerer);
+    if (offerer) sendOffer(uid, conn);
   }
   renderDock();
 }
 
-function makePeer(uid, joinedAt) {
+// 거는 쪽은 소리·영상 자리를 늘 하나씩 만들어 둔다: 카메라 없이 들어와도 나중에 켜면 다시 협상하지 않고 바로 보낸다
+function makePeer(uid, joinedAt, offerer = false) {
   const pc = new RTCPeerConnection({ iceServers: call.iceServers?.length ? call.iceServers : ICE_SERVERS });
   const conn = { pc, joinedAt, stream: null, pendingIce: [] };
   call.stream.getTracks().forEach(t => pc.addTrack(t, call.stream));
+  if (offerer) {
+    for (const kind of ['audio', 'video']) {
+      if (!pc.getTransceivers().some(tr => tr.receiver.track.kind === kind)) pc.addTransceiver(kind, { direction: 'sendrecv', streams: [call.stream] });
+    }
+  }
   pc.onicecandidate = e => { if (e.candidate) sendSignal(uid, conn, 'candidate', e.candidate.toJSON()); };
-  pc.ontrack = e => { conn.stream = e.streams[0]; renderDock(); };
+  pc.ontrack = e => {
+    conn.stream = e.streams[0] || conn.stream || new MediaStream();
+    if (!conn.stream.getTracks().includes(e.track)) conn.stream.addTrack(e.track);
+    renderDock();
+  };
   pc.onconnectionstatechange = () => renderDock();
   call.pcs.set(uid, conn);
   return conn;
@@ -264,6 +274,12 @@ async function handleSignal(s) {
   const { pc } = conn;
   if (s.type === 'offer') {
     await pc.setRemoteDescription(s.data);
+    // 상대가 만들어 둔 영상·소리 자리에 나도 보낼 수 있게 (지금 장치가 없어도 나중에 켜면 바로 보낸다)
+    pc.getTransceivers().forEach(tr => {
+      if (tr.direction !== 'recvonly') return;
+      tr.direction = 'sendrecv';
+      try { tr.sender.setStreams?.(call.stream); } catch (e) { /* 오래된 브라우저 */ }
+    });
     for (const c of conn.pendingIce.splice(0)) await pc.addIceCandidate(c).catch(() => {});
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
@@ -275,6 +291,51 @@ async function handleSignal(s) {
     if (pc.remoteDescription) await pc.addIceCandidate(s.data).catch(() => {});
     else conn.pendingIce.push(s.data);
   }
+}
+
+// ---------- 회의 중 카메라·마이크 켜기·끄기 ----------
+// 끌 때는 장치를 놓아 준다(카메라 불이 꺼진다). 켤 때 다시 받아 모든 연결의 같은 자리에 끼운다.
+
+async function callPutTrack(kind, track) {
+  call.stream.getTracks().filter(t => t.kind === kind).forEach(t => { t.stop(); call.stream.removeTrack(t); });
+  if (track) call.stream.addTrack(track);
+  call.stream = new MediaStream(call.stream.getTracks()); // 내 화면이 새 트랙을 바로 그리게
+  for (const { pc } of call.pcs.values()) {
+    const tr = pc.getTransceivers().find(x => x.receiver.track.kind === kind);
+    if (tr) await tr.sender.replaceTrack(track || null).catch(e => console.warn(e));
+  }
+}
+
+async function callSetCam(on) {
+  if (!call.id) return;
+  if (on) {
+    const got = await getMedia({ video: true, videoId: call.camId || '' });
+    const track = got.stream.getVideoTracks()[0];
+    if (!track) return showMediaHelp(got.errors, () => callSetCam(true));
+    await callPutTrack('video', track);
+  } else {
+    await callPutTrack('video', null);
+  }
+  call.cam = on;
+  callsRef().doc(call.id).collection('peers').doc(myUid()).update({ cam: on }).catch(() => {});
+  renderDock();
+}
+
+async function callSetMic(on) {
+  if (!call.id) return;
+  const has = call.stream.getAudioTracks()[0];
+  if (on && !has) {
+    const got = await getMedia({ audio: true, audioId: call.micId || '' });
+    const track = got.stream.getAudioTracks()[0];
+    if (!track) return showMediaHelp(got.errors, () => callSetMic(true));
+    await callPutTrack('audio', track);
+  } else {
+    call.stream.getAudioTracks().forEach(t => { t.enabled = on; });
+  }
+  call.mic = on;
+  if (!on) { call.interim = ''; if (call.stt) { stopStt(); call.sttWant = true; } }
+  else if (call.sttWant && !call.stt) startStt();
+  renderDock();
 }
 
 // ---------- 받아쓰기 (각자 자기 마이크만) ----------
@@ -510,9 +571,8 @@ function renderDock() {
     <div class="call-grid"></div>
     <div class="call-transcript" aria-live="polite"></div>
     <div class="call-controls">
-      <button class="btn sm ${call.mic ? '' : 'off'}" data-mt="mic">${call.mic ? '🎤 마이크 켜짐' : '🔇 마이크 꺼짐'}</button>
-      ${call.cam !== null && call.stream?.getVideoTracks().length
-        ? `<button class="btn sm ${call.cam ? '' : 'off'}" data-mt="cam">${call.cam ? '📷 카메라 켜짐' : '📷 카메라 꺼짐'}</button>` : ''}
+      <button class="btn sm ${call.mic ? '' : 'off'}" data-mt="mic" aria-pressed="${call.mic}">${call.mic ? '🎤 마이크 켜짐' : '🔇 마이크 꺼짐'}</button>
+      <button class="btn sm ${call.cam ? '' : 'off'}" data-mt="cam" aria-pressed="${Boolean(call.cam)}">${call.cam ? '📷 카메라 켜짐' : '📷 카메라 꺼짐'}</button>
       <button class="btn sm ${call.stt ? '' : 'off'}" data-mt="stt">${call.stt ? '📝 받아쓰기 켜짐' : '📝 받아쓰기 꺼짐'}</button>
       <button class="btn sm" data-mt="leave">🚪 나가기</button>
       <button class="btn sm danger" data-mt="end">⏹ 회의 끝내기</button>
@@ -658,20 +718,10 @@ document.addEventListener('click', async e => {
     eraseCallDocs(callsRef().doc(arg)).then(() => { pastLines.delete(arg); toast('회의 기록을 지웠어요'); }).catch(e => writeFailed(e, '회의 기록 삭제'));
     return;
   }
-  if (act === 'mic') {
-    call.mic = !call.mic;
-    call.stream?.getAudioTracks().forEach(t => { t.enabled = call.mic; });
-    if (!call.mic) call.interim = '';
-    return renderDock();
-  }
-  if (act === 'cam') {
-    call.cam = !call.cam;
-    call.stream?.getVideoTracks().forEach(t => { t.enabled = call.cam; });
-    callsRef().doc(call.id).collection('peers').doc(myUid()).update({ cam: call.cam }).catch(() => {});
-    return renderDock();
-  }
+  if (act === 'mic') return callSetMic(!call.mic);
+  if (act === 'cam') return callSetCam(!call.cam);
   if (act === 'stt') {
-    if (call.stt) stopStt(); else startStt();
+    if (call.stt) { stopStt(); call.sttWant = false; } else if (call.mic) { call.sttWant = true; startStt(); } else toast('마이크를 먼저 켜 주세요');
     return renderDock();
   }
   if (act === 'leave') return leaveCall();

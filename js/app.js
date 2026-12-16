@@ -351,10 +351,10 @@ function renderRoom(memberId) {
         <h2 class="sr-only">${mine ? '내 방 도구' : '방 정보'}</h2>
         ${mine ? `
         <form id="addForm" class="card add-form">
-          <h3>➕ 내 방에 담기</h3>
+          <h3 class="rm-card-title">기록 담기 <span>자료·메모·아이디어·AI 대화를 방에 놓아요</span></h3>
           <div class="seg">
             ${Object.entries(TYPE_META).filter(([, meta]) => !meta.auto).map(([type, meta], i) => `
-              <label><input type="radio" name="type" value="${type}" ${i === 0 ? 'checked' : ''}><span>${meta.icon} ${meta.label}</span></label>`).join('')}
+              <label><input type="radio" name="type" value="${type}" ${i === 0 ? 'checked' : ''}><span>${meta.label}</span></label>`).join('')}
           </div>
           <input name="title" required maxlength="80" placeholder="제목">
           <input name="url" maxlength="500" placeholder="링크 (선택, AI 대화는 공유 링크)">
@@ -363,17 +363,17 @@ function renderRoom(memberId) {
             <select name="visibility">${Object.entries(VISIBILITY).map(([k, v]) => `<option value="${k}">${v.icon} ${v.label}</option>`).join('')}</select></label>
           <p class="muted sm">이메일·전화번호·주민등록번호 형태는 저장 전에 가려져요.</p>
           <button class="btn primary" type="submit">담기</button>
-          <label class="btn sm file-btn">🖥️ AI 대화 파일 불러오기 <small class="muted">(ChatGPT·Claude 내보내기 .json, .txt)</small>
+          <label class="btn sm file-btn">AI 대화 파일 불러오기 <small class="muted">ChatGPT·Claude 내보내기 .json, .txt</small>
             <input type="file" id="aiFile" accept=".json,.txt,.md" hidden></label>
         </form>` : `
-        <div class="card visiting">👀 <b>${esc(m.name)}</b>님의 방을 구경 중이에요.<br><span class="muted">마음에 드는 자료는 회의실로 보낼 수 있어요.</span></div>`}
+        <div class="card visiting"><b>${esc(m.name)}</b>님의 방을 구경 중이에요.<br><span class="muted">마음에 드는 자료는 회의실로 보낼 수 있어요.</span></div>`}
 
-        <div class="card">
-          <h3>🧸 방의 물품 <span class="muted sm">담은 기록의 키워드에 맞춰 생겨요. 누르면 그 기록을 봐요</span></h3>
+        <div class="card rm-decor">
+          <h3 class="rm-card-title">방의 물건 <span>기록의 키워드에 맞춰 생겨요. 누르면 그 기록이 열려요</span></h3>
           <div class="decor-grid">${p.decor.slice(0, 18).map(g => `
             <button class="decor-thumb" data-decor="${g.decor.id}" data-member="${memberId}"
               title="${esc(g.decor.name)} · ${esc(g.words.slice(0, 4).join(', '))} (기록 ${g.count}개)" aria-label="${esc(g.decor.name)}, 기록 수 ${g.count}">
-              ${decorThumbSVG(g.decor)}${g.count > 1 ? `<span class="decor-count">${g.count}</span>` : ''}</button>`).join('')
+              ${decorThumbSVG(g.decor, m.color, typeof roomTheme === 'function' ? roomTheme(m.id) : 'original')}${g.count > 1 ? `<span class="decor-count">${g.count}</span>` : ''}</button>`).join('')
             || '<p class="muted sm">기록을 담으면 키워드에 맞는 물품이 방에 놓여요.</p>'}</div>
         </div>
       </aside>
@@ -418,6 +418,7 @@ function renderMeeting() {
   app.innerHTML = `
   <section class="meeting-view">
     ${meetHeroHTML(onTable, recs)}
+    ${typeof lm !== 'undefined' && lm.on ? lmStageHTML() : ''}
     ${memberStatusHTML()}
 
     <div class="page-head board-head" id="board">
@@ -787,6 +788,7 @@ function render() {
   if (extPending.length) showExtPending(); // 방에 들어오기 전에 확장에서 받은 대화
   requestAnimationFrame(fitDecorThumbs); // 물품 그림을 칸 크기에 맞게
   finishOAuthIfPending(); // OAuth 승인 화면에서 돌아왔으면 토큰 교환
+  if (typeof lmAfterRender === 'function') lmAfterRender(); // 진행 중인 회의: 영상 다시 잇기 · 다른 화면이면 '회의 중' 알림
 }
 
 // ---------- 이벤트 ----------
@@ -852,6 +854,8 @@ document.addEventListener('click', async e => {
     local.items.forEach(analyze);
     return cloudCreateTeamFrom(local);
   }
+
+  if (typeof roomViewsClick === 'function' && state && state.view === 'room' && roomViewsClick(t)) return;
 
   const thumb = t.closest('[data-decor]');
   if (thumb) return openPanel(thumb.dataset.member, `decor:${thumb.dataset.decor}`);

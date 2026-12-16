@@ -16,6 +16,17 @@ const LEFT_WALL_SPOTS = [0.5, 6.35]; // 왼쪽 벽의 빈자리 (코르크판 �
 const MIC_SPOT = { x: 1.55, y: 2.15 };
 const BOOK_COLORS = ['#e76f51', '#2a9d8f', '#e9c46a', '#264653', '#f4a261', '#8d6cab', '#4d908e', '#d62828'];
 const NOTE_COLORS = ['#fff3a3', '#ffd1dc', '#c8f7c5', '#cde7ff'];
+// 테마가 있는 방(기본 말고)은 방 전체를 테마 색으로 바꾸고, 내 기록만 팀원 색의 밝기 단계로 남긴다
+// (accent가 없으면 기본 테마: 원래 색. ink()는 roomThemeSVG가 바꾸지 않는 색)
+const BOOK_TONES = [0, 0.32, -0.28, 0.55, 0.16, -0.12];
+const NOTE_TONES = [0.62, 0.74, 0.52, 0.8];
+const bookInk = (accent, h) => accent ? ink(shade(accent, BOOK_TONES[h % BOOK_TONES.length])) : BOOK_COLORS[h % BOOK_COLORS.length];
+const noteInk = (accent, i) => accent ? ink(mix(accent, '#ffffff', NOTE_TONES[i % NOTE_TONES.length])) : NOTE_COLORS[i % NOTE_COLORS.length];
+
+// 방 테마 (시안 C). 이 브라우저에 사람마다 저장한다
+function roomTheme(memberId) {
+  try { return (typeof localStorage !== 'undefined' && localStorage.getItem(`br-room-theme:${memberId}`)) || 'original'; } catch (e) { return 'original'; }
+}
 
 function hashCode(str) {
   let h = 0;
@@ -45,7 +56,7 @@ function roomColors(m) {
 }
 
 // 책장: 왼쪽 벽에 붙어 있고, 앞면(x = x0 + w)에 책이 꽂힌다
-function shelfSVG(links) {
+function shelfSVG(links, accent) {
   const x0 = 0, y0 = 3.9, w = 0.62, d = 1.9, h = 112;
   const fx = x0 + w;
   const wood = '#7d5433';
@@ -62,7 +73,7 @@ function shelfSVG(links) {
       const hsh = hashCode(item.id);
       const bh = 15 + (hsh % 6);
       const bw = 0.13 + (hsh % 3) * 0.025;
-      const col = BOOK_COLORS[hsh % BOOK_COLORS.length];
+      const col = bookInk(accent, hsh);
       out += `<g><title>${esc(item.title)}</title>${poly([[fx, by - bw, z], [fx, by, z], [fx, by, z + bh], [fx, by - bw, z + bh]], col, OUTLINE)}
         ${poly([[fx, by - bw + 0.03, z + bh - 5], [fx, by - 0.03, z + bh - 5], [fx, by - 0.03, z + bh - 3.5], [fx, by - bw + 0.03, z + bh - 3.5]], '#fff', 'opacity=".55"')}</g>`;
       by -= bw + 0.01;
@@ -77,14 +88,14 @@ function shelfSVG(links) {
   return `<g class="zone" data-zone="shelf"><title>책장 · 자료 ${links.length}개</title>${out}</g>`;
 }
 
-function whiteboardSVG(p) {
+function whiteboardSVG(p, accent) {
   const x0 = 3.2, x1 = 6.3, z0 = 42, z1 = 112;
   // 아이디어 개수만큼 포스트잇 (글씨 없이). 아이디어를 누르면 내용이 나온다
   const notes = p.ideas.slice(0, 8).map((it, i) => {
     const col = i % 4, row = Math.floor(i / 4);
     const nx = x0 + 0.25 + col * 0.72, nz = z1 - 12 - row * 30;
     const tilt = (hashCode(it.id) % 5) - 2;
-    return `<g><title>아이디어</title>${wallRectY(nx + 0.03, nx + 0.58, nz - 24 + tilt, nz - 2 + tilt, '#000', 'opacity=".1"')}${wallRectY(nx, nx + 0.55, nz - 22 + tilt, nz + tilt, NOTE_COLORS[(i + 1) % 4], OUTLINE)}
+    return `<g><title>아이디어</title>${wallRectY(nx + 0.03, nx + 0.58, nz - 24 + tilt, nz - 2 + tilt, '#000', 'opacity=".1"')}${wallRectY(nx, nx + 0.55, nz - 22 + tilt, nz + tilt, noteInk(accent, i + 1), OUTLINE)}
       ${wallRectY(nx + 0.08, nx + 0.45, nz - 8 + tilt, nz - 7 + tilt, '#7c8592')}${wallRectY(nx + 0.08, nx + 0.34, nz - 14 + tilt, nz - 13 + tilt, '#7c8592')}</g>`;
   }).join('');
   // 비어 있어도 쓰던 보드처럼 지운 자국과 낙서가 남아 있다
@@ -101,7 +112,7 @@ function whiteboardSVG(p) {
   </g>`;
 }
 
-function corkSVG(memos) {
+function corkSVG(memos, accent) {
   const y0 = 3.3, y1 = 1.0, z0 = 50, z1 = 110; // 왼쪽 벽: 화면 왼쪽 끝이 y0
   let notes = '';
   memos.slice(0, 6).forEach((item, i) => {
@@ -110,9 +121,9 @@ function corkSVG(memos) {
     const nz = z1 - 10 - row * 27;
     const tilt = ((hashCode(item.id) % 5) - 2);
     const [px, py] = iso(0, ny - 0.27, nz + tilt - 2);
-    notes += `<g><title>${esc(item.title)}</title>${wallRectX(ny - 0.52, ny + 0.03, nz - 22 + tilt, nz - 2 + tilt, '#000', 'opacity=".12"')}${wallRectX(ny - 0.55, ny, nz - 20 + tilt, nz + tilt, NOTE_COLORS[i % 4], OUTLINE)}
+    notes += `<g><title>${esc(item.title)}</title>${wallRectX(ny - 0.52, ny + 0.03, nz - 22 + tilt, nz - 2 + tilt, '#000', 'opacity=".12"')}${wallRectX(ny - 0.55, ny, nz - 20 + tilt, nz + tilt, noteInk(accent, i), OUTLINE)}
       ${wallRectX(ny - 0.46, ny - 0.1, nz - 10 + tilt, nz - 9 + tilt, '#7c8592')}${wallRectX(ny - 0.46, ny - 0.2, nz - 15 + tilt, nz - 14 + tilt, '#7c8592')}
-      <circle cx="${px}" cy="${py}" r="1.8" fill="#d6403a"/></g>`;
+      <circle cx="${px}" cy="${py}" r="1.8" fill="${accent ? ink(shade(accent, -0.35)) : '#d6403a'}"/></g>`;
   });
   return `<g class="zone" data-zone="board"><title>포스트잇 보드 · 메모 ${memos.length}개</title>
     ${wallRectX(y1 - 0.02, y0 + 0.08, z0 - 4, z1 + 2, '#000', 'opacity=".1"')}
@@ -166,10 +177,10 @@ function rugSVG(color) {
   ].join('');
 }
 
-function deskSVG(c, lit, aiCount) {
+function deskSVG(c, lit, aiCount, accent) {
   const dx = 3.0, dy = 2.9, dw = 2.4, dd = 1.0, top = DESK_Z;
   const wood = '#a97849';
-  const screen = aiCount ? '#2f7fbe' : lit ? '#1f3a66' : '#252b36';
+  const screen = aiCount ? (accent ? ink(shade(accent, -0.18)) : '#2f7fbe') : lit ? '#1f3a66' : '#252b36';
   const glow = aiCount || lit;
   const [lx, ly] = iso(3.12, 3.06, top + 34);
   const leg = (x, y) => box(x, y, 0, 0.09, 0.09, top - 3, '#7d5433');
@@ -180,7 +191,7 @@ function deskSVG(c, lit, aiCount) {
     ${box(3.72, 3.04, top + 10, 0.96, 0.05, 27, '#171a21', { left: '#171a21' })}
     ${poly([[3.75, 3.09, top + 12], [4.65, 3.09, top + 12], [4.65, 3.09, top + 35], [3.75, 3.09, top + 35]], screen)}
     ${glow ? `${poly([[3.75, 3.09, top + 35], [4.2, 3.09, top + 35], [3.95, 3.09, top + 12], [3.75, 3.09, top + 12]], '#fff', 'opacity=".07"')}` : ''}
-    ${aiCount ? [0, 1, 2, 3].map(i => poly([[3.84 + (i % 2) * 0.28, 3.091, top + 30 - i * 5], [4.2 + (i % 2) * 0.28, 3.091, top + 30 - i * 5], [4.2 + (i % 2) * 0.28, 3.091, top + 27 - i * 5], [3.84 + (i % 2) * 0.28, 3.091, top + 27 - i * 5]], i % 2 ? '#bfe6ff' : '#e8f6ff', 'opacity=".9"')).join('') : ''}`;
+    ${aiCount ? [0, 1, 2, 3].map(i => poly([[3.84 + (i % 2) * 0.28, 3.091, top + 30 - i * 5], [4.2 + (i % 2) * 0.28, 3.091, top + 30 - i * 5], [4.2 + (i % 2) * 0.28, 3.091, top + 27 - i * 5], [3.84 + (i % 2) * 0.28, 3.091, top + 27 - i * 5]], (accent ? ink(mix(accent, '#ffffff', i % 2 ? 0.6 : 0.82)) : i % 2 ? '#bfe6ff' : '#e8f6ff'), 'opacity=".9"')).join('') : ''}`;
   return `
     ${shadow(dx + dw / 2, dy + dd / 2, 2.1, 0.9, 0.2)}
     ${leg(dx + 0.06, dy + 0.06)}${leg(dx + dw - 0.15, dy + 0.06)}${leg(dx + 0.06, dy + dd - 0.15)}
@@ -257,24 +268,48 @@ function decorPlacement(p) {
   return { objects, walls };
 }
 
-function roomHTML(memberId, { mini = false } = {}) {
+// 모형 위에 다는 이름표: 점(그 자리) → 선 → 이름과 개수. 누르면 그 구역과 같은 자료가 열린다
+function roomLabelsSVG(p, accent) {
+  const spots = [
+    { zone: 'board', name: '보드', n: p.memos.length, at: iso(0, 2.15, 108), up: 30 },
+    { zone: 'shelf', name: '책장', n: p.links.length, at: iso(0.62, 4.85, 114), up: 34 },
+    { zone: 'monitor', name: 'AI 대화', n: p.ais.length, at: iso(4.2, 3.09, DESK_Z + 37), up: 32 },
+    { zone: 'whiteboard', name: '화이트보드', n: p.ideas.length, at: iso(4.75, 0, 114), up: 32 },
+  ];
+  const dot = ink(accent);
+  return `<g class="room-labels">${spots.map(({ zone, name, n, at: [x, y], up }) => {
+    const ty = y - up;
+    const w = [...name].length * 10.5 + String(n).length * 6.5 + 24;
+    return `<g class="zone room-label" data-zone="${zone}"><title>${name} · ${n}개</title>
+      <line x1="${x}" y1="${y}" x2="${x}" y2="${ty + 8}" stroke="#2e2d2b" stroke-opacity=".35" stroke-width=".8"/>
+      <circle cx="${x}" cy="${y}" r="2.6" fill="${dot}" stroke="#fff" stroke-width="1.2"/>
+      <rect x="${x - w / 2}" y="${ty - 9}" width="${w}" height="17" rx="8.5" fill="#fff" fill-opacity=".94" stroke="#2e2d2b" stroke-opacity=".12"/>
+      <text x="${x}" y="${ty + 3.6}" text-anchor="middle" font-size="10" font-family="${UI_FONT}" fill="#2e2d2b"><tspan font-weight="650">${name}</tspan><tspan dx="5" fill="#6f6c67">${n}</tspan></text>
+    </g>`;
+  }).join('')}</g>`;
+}
+
+function roomHTML(memberId, { mini = false, theme } = {}) {
   const m = member(memberId);
   const p = profile(memberId);
   const dark = roomDarkness(p);
   const lit = dark === 0;
   const c = roomColors(m);
+  const th = theme || roomTheme(memberId);
+  const themed = th !== 'original' && typeof roomThemeSVG === 'function';
+  const accent = themed ? m.color : null;
 
   const decor = decorPlacement(p);
   const objects = [
-    { key: 5.3, svg: shelfSVG(p.links) },
-    { key: 7.6, svg: deskSVG(c, lit, p.ais.length) },
+    { key: 5.3, svg: shelfSVG(p.links, accent) },
+    { key: 7.6, svg: deskSVG(c, lit, p.ais.length, accent) },
     { key: 8.55, svg: chairSVG(c.accent) },
     { key: 7.0, svg: palm(0.65, 6.35, 0.95) },
     ...decor.objects, // 회의에서 한 말 → 마이크 스탠드와 어울리는 사물
-    { key: 10.8, svg: avatar(5.9, 4.9, m, { tag: !mini }) },
+    { key: 10.8, svg: avatar(5.9, 4.9, m, { tag: !mini && !themed, clay: themed }) },
   ];
 
-  const scene = [
+  const parts = [
     woodFloor(ROOM_W, ROOM_D, c.wood, c.seed),
     walls(ROOM_W, ROOM_D, ROOM_H, c.wall),
     windowSVG(c.curtain, lit),
@@ -283,18 +318,19 @@ function roomHTML(memberId, { mini = false } = {}) {
       wall: 'y', at: 6.55, color: '#7d5a3c', label: '회의실', peek: '🗂️', lit: true,
       title: '회의실로 돌아가기', attrs: 'data-go="meeting"',
     }),
-    whiteboardSVG(p),
-    corkSVG(p.memos),
+    whiteboardSVG(p, accent),
+    corkSVG(p.memos, accent),
     decor.walls.join(''),
     rugSVG(c.rug),
     depthSorted(objects),
   ].join('');
+  const scene = (themed ? roomThemeSVG(parts, th, m.color) : parts) + (mini || !themed ? '' : roomLabelsSVG(p, m.color));
 
   return `
-  <div class="room ${mini ? 'mini' : ''}" style="--mc:${m.color}">
+  <div class="room ${mini ? 'mini' : ''} room-theme-${th}" style="--mc:${m.color}">
     ${isoSVG(ROOM_W, ROOM_D, ROOM_H, scene, '', mini ? '' : `${m.name}의 방 그림: 자료 ${p.links.length}개, 메모 ${p.memos.length}개, 아이디어 ${p.ideas.length}개, AI 대화 ${p.ais.length}개. 물건: ${p.decor.slice(0, 10).map(g => g.decor.name).join(', ') || '없음'}`)}
     <div class="nameplate">${esc(m.name)}의 방 <b>${activityStatus(p)}</b></div>
-    ${p.items.length ? '' : '<div class="room-empty">아직 빈 방이에요<br><small>자료를 담으면 방이 꾸며져요</small></div>'}
+    ${p.items.length ? '' : '<div class="room-empty">아직 빈 방이에요<br><small>기록을 담으면 그 키워드에 맞는 물건이 놓여요</small></div>'}
     <div class="shade" style="--dark:${dark}"></div>
   </div>`;
 }

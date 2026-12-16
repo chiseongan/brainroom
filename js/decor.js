@@ -695,8 +695,9 @@ function roomDecorGroups(items) {
 }
 
 // 옆 카드·전체 보기용 물품 그림 (글 없이). 그린 뒤 fitDecorThumbs()가 물품 크기에 맞게 확대한다
-function decorThumbSVG(d) {
-  const art = d.place === 'wall' ? d.draw() : d.place === 'desk' ? d.draw(0, 0, 0) : d.draw(0, 0);
+function decorThumbSVG(d, tint, theme = 'original') {
+  const drawn = d.place === 'wall' ? d.draw() : d.place === 'desk' ? d.draw(0, 0, 0) : d.draw(0, 0);
+  const art = tint && theme !== 'original' ? roomThemeSVG(drawn, theme, tint) : drawn; // 방 옆 목록도 방과 같은 테마로
   return `<svg class="decor-thumb-svg" viewBox="-60 -100 120 120" aria-hidden="true"><g>${art}</g></svg>`;
 }
 

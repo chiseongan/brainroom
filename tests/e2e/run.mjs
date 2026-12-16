@@ -76,7 +76,7 @@ let code = 1;
 try {
   // 포트는 Chrome이 고르고 프로필 폴더에 적어 둔다 (이전 시험의 Chrome이 남아 있어도 충돌하지 않게)
   let targets;
-  for (let i = 0; i < 80 && !targets; i++) {
+  for (let i = 0; i < 240 && !targets; i++) { // 느린 기계에서는 Chrome이 뜨는 데 20초 넘게 걸리기도 한다 (최대 60초)
     try {
       const port = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').trim().split(/\s+/)[0];
       targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();

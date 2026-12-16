@@ -205,10 +205,17 @@ function minutesFromLines(lines, meta) {
 }
 
 // ---------- 이 기기에서 바로 하는 회의 ----------
+// 카메라·마이크는 회의 중에 언제든 켜고 끈다. 끄면 장치를 놓아 준다(카메라 불이 꺼진다). 장치가 막혀도 글로 적는 회의는 된다.
+// 회의실 화면 안에서도, 회의 화면에서도 같은 무대가 보이고, 다른 화면으로 가면 아래에 '회의 중' 알림이 떠 있다.
 
-const lm = { on: false, title: '', stream: null, cam: false, stt: false, rec: null, lines: [], interim: '', speaker: null, startedAt: 0, timer: null };
+const lm = {
+  on: false, title: '', stream: null, cam: false, mic: false, stt: false, sttWant: false, rec: null,
+  lines: [], interim: '', speaker: null, startedAt: 0, timer: null, camId: '', micId: '', devices: false, meterStop: null, connecting: false,
+};
 
 function lmSpeaker() { return member(lm.speaker) || member(state.meId) || state.members[0]; }
+const lmHasVideo = () => Boolean(lm.stream?.getVideoTracks().length);
+const lmHasAudio = () => Boolean(lm.stream?.getAudioTracks().length);
 
 function localMeetingHTML() {
   if (lm.on) return lmStageHTML();
@@ -222,34 +229,42 @@ function localMeetingHTML() {
       <ol class="lm-flow"><li>🎥 회의</li><li>📝 발언자별 받아쓰기</li><li>📋 회의록</li><li>✅ 결정·할 일</li><li>🎓 리포트</li></ol>
     </div>
     <form id="lmStartForm" class="lm-start-form">
-      <input name="title" maxlength="40" placeholder="회의 제목 (예: 주제 정하기)">
-      <label class="check"><input type="checkbox" name="cam" checked> 📷 카메라 켜기</label>
-      <label class="check"><input type="checkbox" name="stt" ${Rec ? 'checked' : 'disabled'}> 📝 받아쓰기${Rec ? '' : ' (이 브라우저는 지원 안 함 · 직접 적기로 진행)'}</label>
+      <input name="title" maxlength="40" placeholder="회의 제목 (예: 주제 정하기)" aria-label="회의 제목">
+      <label class="check"><input type="checkbox" name="cam" checked> 📷 카메라 켜고 시작</label>
+      <label class="check"><input type="checkbox" name="stt" ${Rec ? 'checked' : 'disabled'}> 🎤 마이크·받아쓰기 켜고 시작${Rec ? '' : ' (받아쓰기는 이 브라우저에서 안 돼요 · 직접 적기로)'}</label>
       <button class="btn primary">🎥 지금 회의 시작</button>
       <button type="button" class="btn ghost sm" data-lm="demo">샘플 회의로 회의록 먼저 보기</button>
-      <p class="muted sm">녹취는 이 브라우저에만 있어요. 받아쓰기를 켜면 브라우저의 음성 인식 서버로 소리가 가요.</p>
+      <p class="muted sm">카메라·마이크는 회의 중에도 켜고 끌 수 있어요. 녹취는 이 브라우저에만 있고, 받아쓰기를 켜면 브라우저의 음성 인식 서버로 소리가 가요.${MEDIA_EMBEDDED ? ' <b>지금 창(앱 안 미리보기)은 카메라·마이크를 막아요. Chrome에서 열면 돼요.</b>' : ''}</p>
     </form>
   </section>`;
 }
 
 function lmStageHTML() {
   const sp = lmSpeaker();
+  const camOn = lm.cam && lmHasVideo();
   return `
   <section class="lm-stage" aria-label="진행 중인 회의">
-    <div class="lm-video ${lm.cam && lm.stream?.getVideoTracks().length ? '' : 'no-video'}">
+    <div class="lm-video ${camOn ? '' : 'no-video'}">
       <video id="lmVideo" autoplay muted playsinline></video>
       <div class="lm-novideo" aria-hidden="true">${esc(sp?.name?.slice(0, 1) || '🎙️')}</div>
-      <p class="lm-rec"><i></i>REC <span id="lmClock">00:00</span></p>
+      ${lm.connecting ? '<p class="lm-connecting" role="status">카메라·마이크 연결 중… 브라우저가 물으면 "허용"을 눌러 주세요</p>' : ''}
+      <p class="lm-rec"><i></i>REC <span id="lmClock">${lmClock()}</span></p>
       <p class="lm-title">${esc(lm.title)}</p>
+      <div class="lm-dock" role="toolbar" aria-label="카메라·마이크">
+        <button class="lm-round ${lm.mic ? '' : 'off'}" data-lm="mic" aria-pressed="${lm.mic}" title="${lm.mic ? '마이크 끄기' : '마이크 켜기'}">${lm.mic ? '🎤' : '🔇'}<span>${lm.mic ? '마이크 켜짐' : '마이크 꺼짐'}</span></button>
+        <button class="lm-round ${camOn ? '' : 'off'}" data-lm="cam" aria-pressed="${camOn}" title="${camOn ? '카메라 끄기' : '카메라 켜기'}">${camOn ? '📷' : '🚫'}<span>${camOn ? '카메라 켜짐' : '카메라 꺼짐'}</span></button>
+        <button class="lm-round ${lm.devices ? 'on' : ''}" data-lm="devices" aria-expanded="${lm.devices}" title="카메라·마이크 고르기">⚙<span>기기</span></button>
+      </div>
+      <div class="lm-level" aria-hidden="true" title="내 목소리 크기"><i></i></div>
     </div>
     <div class="lm-side">
+      ${lm.devices ? '<div class="lm-devices" id="lmDevices"><p class="muted sm">장치 목록을 읽는 중…</p></div>' : ''}
       <p class="lm-k">지금 말하는 사람</p>
       <div class="lm-speakers">${state.members.map(m => `<button class="lm-sp ${m.id === sp?.id ? 'on' : ''}" data-lm-speaker="${m.id}" style="--mc:${m.color}" aria-pressed="${m.id === sp?.id}"><i class="dot"></i>${esc(m.name)}</button>`).join('')}</div>
       <div class="lm-transcript" id="lmTranscript" aria-live="polite">${lmTranscriptHTML()}</div>
       <form id="lmLineForm" class="lm-line"><input name="text" maxlength="300" autocomplete="off" placeholder="${lm.stt ? '받아쓰기가 놓친 말은 직접 적어도 돼요' : '말한 내용을 적고 Enter'}" aria-label="발언 직접 적기"><button class="btn sm">추가</button></form>
       <div class="lm-controls">
-        <button class="btn sm ${lm.stt ? '' : 'off'}" data-lm="stt">${lm.stt ? '📝 받아쓰기 켜짐' : '📝 받아쓰기 꺼짐'}</button>
-        ${lm.stream?.getVideoTracks().length ? `<button class="btn sm ${lm.cam ? '' : 'off'}" data-lm="cam">${lm.cam ? '📷 카메라 켜짐' : '📷 카메라 꺼짐'}</button>` : ''}
+        <button class="btn sm ${lm.stt ? '' : 'off'}" data-lm="stt" aria-pressed="${lm.stt}">${lm.stt ? '📝 받아쓰기 켜짐' : '📝 받아쓰기 꺼짐'}</button>
         <button class="btn sm ghost danger" data-lm="cancel">취소</button>
         <button class="btn primary" data-lm="end">⏹ 끝내고 회의록 만들기</button>
       </div>
@@ -257,10 +272,15 @@ function lmStageHTML() {
   </section>`;
 }
 
+function lmClock() {
+  const s = Math.max(0, Math.floor((Date.now() - (lm.startedAt || Date.now())) / 1000));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
 function lmTranscriptHTML() {
   const rows = lm.lines.slice(-40).map(l => `<p><b style="--mc:${member(l.memberId)?.color || '#999'}">${esc(l.name)}</b> ${esc(l.text)}</p>`).join('');
   const interim = lm.interim ? `<p class="interim"><b>${esc(lmSpeaker()?.name || '')}</b> ${esc(lm.interim)}…</p>` : '';
-  return rows + interim || `<p class="muted sm">${lm.stt ? '말하면 여기에 받아써져요. 말하는 사람이 바뀌면 위에서 이름을 눌러 주세요.' : '받아쓰기가 꺼져 있어요. 아래에 직접 적을 수 있어요.'}</p>`;
+  return rows + interim || `<p class="muted sm">${lm.stt ? '말하면 여기에 받아써져요. 말하는 사람이 바뀌면 위에서 이름을 눌러 주세요.' : lm.mic ? '받아쓰기가 꺼져 있어요. 아래에 직접 적을 수 있어요.' : '마이크가 꺼져 있어요. 아래에 직접 적으면 회의록에 들어가요.'}</p>`;
 }
 
 function lmRefresh() {
@@ -270,39 +290,101 @@ function lmRefresh() {
   box.scrollTop = box.scrollHeight;
 }
 
-function lmAttach() {
+// 화면이 다시 그려질 때마다: 영상·소리 막대를 다시 잇고, 무대가 없는 화면이면 '회의 중' 알림을 띄운다 (app.js render 끝에서 부른다)
+function lmAfterRender() {
+  if (typeof document === 'undefined') return;
+  const stage = document.querySelector('.lm-stage');
+  let pill = document.getElementById('lmPill');
+  if (lm.on && !stage) {
+    if (!pill) { pill = document.createElement('div'); pill.id = 'lmPill'; pill.className = 'lm-pill'; document.body.appendChild(pill); }
+    pill.innerHTML = `<i class="live-dot"></i><b>회의 중</b> <span id="lmClock">${lmClock()}</span> · ${lm.mic ? '🎤' : '🔇'} ${lm.cam && lmHasVideo() ? '📷' : '🚫'}<button class="btn sm" data-lm="back">회의로 돌아가기</button>`;
+  } else pill?.remove();
+  if (!stage) { lm.meterStop?.(); lm.meterStop = null; return; }
   const v = document.getElementById('lmVideo');
-  if (v && lm.stream && v.srcObject !== lm.stream) v.srcObject = lm.stream;
+  if (v && v.srcObject !== lm.stream) v.srcObject = lm.stream;
+  lm.meterStop?.();
+  lm.meterStop = lm.mic && lmHasAudio() ? mediaMeter(lm.stream, stage.querySelector('.lm-level')) : null;
+  if (lm.devices) lmFillDevices();
   lmRefresh();
 }
+function lmAttach() { lmAfterRender(); }
 
-function lmAddLine(text) {
+async function lmFillDevices() {
+  const box = document.getElementById('lmDevices');
+  if (!box) return;
+  const { cams, mics } = await mediaDeviceList();
+  const cur = kind => lm.stream?.getTracks().find(t => t.kind === kind)?.getSettings?.().deviceId || '';
+  const sel = (kind, list, label) => `<label class="sm">${label}<select data-lm-dev="${kind}">${list.length
+    ? list.map(d => `<option value="${esc(d.id)}" ${d.id === cur(kind === 'cam' ? 'video' : 'audio') ? 'selected' : ''}>${esc(d.name)}</option>`).join('')
+    : '<option value="">찾은 장치가 없어요</option>'}</select></label>`;
+  if (!document.getElementById('lmDevices')) return;
+  box.innerHTML = `${sel('cam', cams, '📷 카메라')}${sel('mic', mics, '🎤 마이크')}
+    <p class="muted sm">이름이 안 보이면 카메라·마이크를 한 번 켜 주세요. 소리가 막대에 안 잡히면 다른 마이크를 골라 보세요.</p>`;
+}
+
+function lmAddLine(text, { typed = false } = {}) {
   const t = (typeof maskPII === 'function' ? maskPII(text) : text).trim();
-  if (!t || !lm.on) return;
+  if (!t || !lm.on || (!typed && !lm.mic)) return; // 마이크를 끈 동안 받아쓴 말은 남기지 않는다
   const sp = lmSpeaker();
   lm.lines.push({ memberId: sp?.id, name: sp?.name || '나', text: t, at: Date.now() });
   lmRefresh();
 }
 
-async function lmStart(title, { cam, stt }) {
+// kind의 트랙을 새것으로 바꾸거나(null이면 빼기) 장치를 놓아 준다
+function lmPutTrack(kind, track) {
+  if (!lm.stream) lm.stream = new MediaStream();
+  lm.stream.getTracks().filter(t => t.kind === kind).forEach(t => { t.stop(); lm.stream.removeTrack(t); });
+  if (track) lm.stream.addTrack(track);
+  lm.stream = new MediaStream(lm.stream.getTracks()); // 영상이 새 트랙을 바로 그리게
+}
+
+async function lmSetCam(on) {
+  if (on) {
+    const got = await getMedia({ video: true, videoId: lm.camId });
+    const track = got.stream.getVideoTracks()[0];
+    if (!track) return showMediaHelp(got.errors, () => lmSetCam(true));
+    lmPutTrack('video', track);
+  } else lmPutTrack('video', null);
+  lm.cam = on;
+  render();
+}
+
+async function lmSetMic(on) {
+  if (on && !lmHasAudio()) {
+    const got = await getMedia({ audio: true, audioId: lm.micId });
+    const track = got.stream.getAudioTracks()[0];
+    if (!track) return showMediaHelp(got.errors, () => lmSetMic(true));
+    lmPutTrack('audio', track);
+  } else if (!on) lmPutTrack('audio', null); // 끄면 장치를 놓아 준다 (주소창의 마이크 표시도 꺼진다)
+  lm.mic = on;
+  if (!on && lm.stt) { lmSttStop(); lm.sttWant = true; }
+  else if (on && lm.sttWant && !lm.stt) lmSttStart();
+  render();
+}
+
+async function lmSwitchDevice(kind, id) {
+  if (kind === 'cam') { lm.camId = id; if (lm.cam) { lmPutTrack('video', null); await lmSetCam(true); } }
+  else { lm.micId = id; if (lm.mic) { lmPutTrack('audio', null); await lmSetMic(true); } }
+}
+
+async function lmStart(title, { cam, stt, home = 'calls' } = {}) {
   if (lm.on) return;
-  Object.assign(lm, { on: true, title: title || `${fmtDate(Date.now(), false)} 회의`, lines: [], interim: '', speaker: state.meId, startedAt: Date.now(), cam: false, stt: false, stream: null });
-  if ((cam || stt) && navigator.mediaDevices?.getUserMedia) { // 둘 다 끄면 권한을 묻지 않고 글로 적는 회의
-    try {
-      lm.stream = await navigator.mediaDevices.getUserMedia({ audio: stt, video: cam ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false });
-      lm.cam = cam;
-    } catch (e) {
-      console.warn(e);
-      toast(cam ? '카메라·마이크를 쓸 수 없어서 글로 적는 회의로 시작해요' : '마이크를 쓸 수 없어서 글로 적는 회의로 시작해요');
-    }
+  Object.assign(lm, { on: true, home, title: title || `${fmtDate(Date.now(), false)} 회의`, lines: [], interim: '', speaker: state.meId, startedAt: Date.now(), cam: false, mic: false, stt: false, sttWant: Boolean(stt), stream: new MediaStream(), devices: false });
+  // 무대부터 띄우고(연결 중 표시) 장치를 받는다. 둘 다 끄면 권한을 묻지 않고 글로 적는 회의. 한쪽이 막혀도 다른 쪽은 쓴다
+  if (cam || stt) {
+    lm.connecting = true;
+    render();
+    const got = await getMedia({ audio: Boolean(stt), video: Boolean(cam) });
+    lm.connecting = false;
+    if (!lm.on) { got.stream.getTracks().forEach(t => t.stop()); return; } // 기다리는 동안 취소했다
+    lm.stream = got.stream;
+    lm.cam = lmHasVideo();
+    lm.mic = lmHasAudio();
+    mediaNotice(got.errors, () => { if (got.errors.audio) lmSetMic(true); if (got.errors.video) lmSetCam(true); });
   }
-  if (stt && lm.stream) lmSttStart();
-  lm.timer = setInterval(() => {
-    const el = document.getElementById('lmClock');
-    if (!el) return;
-    const s = Math.floor((Date.now() - lm.startedAt) / 1000);
-    el.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-  }, 1000);
+  if (lm.sttWant && lm.mic) lmSttStart();
+  clearInterval(lm.timer);
+  lm.timer = setInterval(() => { document.querySelectorAll('#lmClock').forEach(el => { el.textContent = lmClock(); }); }, 1000);
   render();
 }
 
@@ -320,12 +402,12 @@ function lmSttStart() {
       if (r.isFinal) lmAddLine(r[0].transcript);
       else interim += r[0].transcript;
     }
-    lm.interim = interim;
+    lm.interim = lm.mic ? interim : '';
     lmRefresh();
   };
   rec.onend = () => { if (lm.stt && lm.on && lm.rec === rec) setTimeout(() => { try { rec.start(); } catch (e) { /* 이미 켜짐 */ } }, 300); };
   rec.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { toast('받아쓰기를 쓸 수 없어요. 직접 적어 주세요'); lmSttStop(); render(); }
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { toast('받아쓰기를 쓸 수 없어요. 직접 적어 주세요'); lmSttStop(); lm.sttWant = false; render(); }
   };
   lm.rec = rec;
   lm.stt = true;
@@ -343,19 +425,33 @@ function lmSttStop() {
 function lmStop() {
   lmSttStop();
   clearInterval(lm.timer);
+  lm.meterStop?.();
+  lm.meterStop = null;
   lm.stream?.getTracks().forEach(t => t.stop());
-  lm.on = false;
-  lm.stream = null;
+  Object.assign(lm, { on: false, stream: null, cam: false, mic: false, devices: false });
+  document.getElementById('lmPill')?.remove();
 }
 
 function lmEnd() {
-  if (lm.interim) lmAddLine(lm.interim);
+  if (lm.interim) lmAddLine(lm.interim, { typed: true });
   const lines = lm.lines.slice();
   const meta = { title: lm.title, startedAt: lm.startedAt, endedAt: Date.now() };
   lmStop();
   render();
   if (!lines.length) return toast('기록된 발언이 없어서 회의록을 만들지 않았어요');
   showMinutes(minutesFromLines(lines, meta));
+}
+
+// 회의실 화면의 '여기서 회의 시작': 온라인 방이면 팀원과 화상회의(진행 중이면 참여), 아니면 이 기기에서 바로 회의
+function meetHereStart() {
+  if (!guestMode && typeof cloudOn === 'function' && cloudOn() && typeof startCall === 'function') { // 체험 중에는 실제 팀에 회의를 만들지 않는다
+    if (call.id) return toast('이미 회의에 참여 중이에요. 오른쪽 아래 회의 창을 보세요');
+    const live = liveCalls()[0];
+    return live ? joinCall(live.id, { cam: true, stt: true }) : startCall(`${fmtDate(Date.now(), false)} 회의`, { cam: true, stt: true });
+  }
+  if (lm.on) return document.querySelector('.lm-stage')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  lmStart('', { cam: true, stt: Boolean(window.SpeechRecognition || window.webkitSpeechRecognition), home: 'meeting' })
+    .then(() => document.querySelector('.lm-stage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
 }
 
 // 샘플 회의: 마이크 없이도 회의록이 어떻게 나오는지 바로 본다 (팀원 이름은 지금 방 사람들로)
@@ -407,8 +503,15 @@ if (typeof document !== 'undefined' && document.addEventListener) {
       const lines = lmDemoLines();
       return showMinutes(minutesFromLines(lines, { title: '샘플 · 기획 방향 회의', startedAt: lines[0].at, endedAt: lines.at(-1).at + 40000 }));
     }
-    if (act === 'stt') { if (lm.stt) lmSttStop(); else if (lm.stream) lmSttStart(); else toast('마이크가 없어서 받아쓰기를 켤 수 없어요'); return render(); }
-    if (act === 'cam') { lm.cam = !lm.cam; lm.stream?.getVideoTracks().forEach(t => { t.enabled = lm.cam; }); return render(); }
+    if (act === 'stt') {
+      if (lm.stt) { lmSttStop(); lm.sttWant = false; } else if (lm.mic) { lm.sttWant = true; lmSttStart(); } else { lm.sttWant = true; return lmSetMic(true); }
+      return render();
+    }
+    if (act === 'mic') return lmSetMic(!lm.mic);
+    if (act === 'cam') return lmSetCam(!(lm.cam && lmHasVideo()));
+    if (act === 'devices') { lm.devices = !lm.devices; return render(); }
+    if (act === 'here') return meetHereStart();
+    if (act === 'back') return go(lm.home === 'meeting' ? 'meeting' : 'calls');
     if (act === 'cancel') {
       uiConfirm('회의를 취소할까요?', '받아쓴 내용은 회의록 없이 지워져요.', { ok: '취소하기', danger: true }).then(yes => { if (yes) { lmStop(); render(); } });
       return;
@@ -427,6 +530,11 @@ if (typeof document !== 'undefined' && document.addEventListener) {
     }
   });
 
+  document.addEventListener('change', e => {
+    const sel = e.target.closest?.('[data-lm-dev]');
+    if (sel && sel.value) lmSwitchDevice(sel.dataset.lmDev, sel.value);
+  });
+
   document.addEventListener('submit', e => {
     const form = e.target;
     if (form.id === 'lmStartForm') {
@@ -436,7 +544,7 @@ if (typeof document !== 'undefined' && document.addEventListener) {
     } else if (form.id === 'lmLineForm') {
       e.preventDefault();
       const input = form.elements.text;
-      lmAddLine(input.value);
+      lmAddLine(input.value, { typed: true });
       input.value = '';
       input.focus();
     }
